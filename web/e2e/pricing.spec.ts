@@ -120,6 +120,19 @@ test("the calculator sizes a deployment from its facility servers and mobile use
 	);
 	await expect(page.locator(".calc-result .cost-v")).toHaveCount(0);
 	await expect(group("Tupaia reporting").getByRole("radio", { name: "Yes" })).toBeChecked();
+
+	// A mix says the same past the limit, never pricing fewer than were entered,
+	// and prices again within it. BES cannot host more than there are.
+	await group("Facility servers hosted by").getByRole("radio", { name: "A mix" }).click();
+	await count("Facility servers BES hosts").fill("21");
+	await expect(page.getByText("Client hosts 4")).toBeVisible();
+	await expect(page.locator(".calc-result")).toContainText(
+		"At most 20 BES-hosted facility servers can be priced.",
+	);
+	await count("Facility servers BES hosts").fill("20");
+	await expect(lines).toContainText("20 × t4g.medium");
+	await count("Facility servers BES hosts").fill("30");
+	await expect(count("Facility servers BES hosts")).toHaveValue("25");
 });
 
 test("the calculator estimates patients from the population served", async ({ page }) => {

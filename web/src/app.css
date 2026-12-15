@@ -1177,6 +1177,12 @@ body {
 	background: linear-gradient(#c4d0d6, #c4d0d6) center / 2px 12px no-repeat;
 	cursor: pointer;
 }
+/* A share of a whole: the fill runs from the start to the thumb, with no
+   middle to measure from. */
+.slider-from-start input[type="range"] {
+	--fill: linear-gradient(90deg, var(--navy) var(--t), var(--line) var(--t));
+	background: none;
+}
 .slider input[type="range"]::-webkit-slider-runnable-track {
 	height: 6px;
 	border-radius: 3px;

@@ -23,9 +23,8 @@ No product reference was supplied. The references are the app's own neighbouring
 
 ## Where the run is
 
-- Step 3, polish. Round 1: baseline shot and critiqued, direction chosen, chosen mockup written, build in flight (a Sonnet agent owns `web/src/routes/Calculator.tsx`, `web/src/components/Cost.tsx`, `web/src/components/PlanCostPanel.tsx`, `web/src/app.css`, `web/e2e/pricing.spec.ts`).
-- Next: lease the build's commit, re-shoot the matrix, compare with the mockup, report round 1. Round 2 is a fresh critic on the new build.
-- Scripts and screenshots are in the card's rig work directory: `shoot.mjs` (state matrix and element bounds), `capture.mjs` (standalone capture), `shotfile.mjs` and `shotstates.mjs` (mockups), `refs.mjs` (neighbouring surfaces). Screenshots by round under `shots/r0`, `shots/r1`, and so on; mockups under `shots/mock`; critic reports under `reports/`.
+- Step 3, polish. Round 1 reported (5 major, 10 moderate, 5 minor, before fixes). Round 2: a fresh critic on the rebuilt card (report `reports/r2-critic.md`): 2 major, 11 moderate, 10 minor. Its fixes are committed; round 3 is a fresh critic on that build and is the last the cap allows.
+- Scripts and screenshots are in the card's rig work directory: `shoot.mjs` (state matrix and element bounds), `capture.mjs` (standalone capture), `shotfile.mjs` and `shotstates.mjs` (mockups), `refs.mjs` (neighbouring surfaces), `slider.mjs` (the estimate at 25%), `crop.mjs` (side by side crops). Screenshots by round under `shots/r0` to `shots/r3`; mockups under `shots/mock`; critic reports under `reports/`.
 
 ## Rigs and disk
 
@@ -60,6 +59,13 @@ Three mockups from a capture of the build, one per stance, critiqued side by sid
 | 11 | Hosting options stay enabled at a count of 0 or 1 | The critic asked for them disabled; a first view with disabled controls looks broken, hosting can be chosen before the count, and nothing is priced wrongly | n/a | Decided, not built otherwise |
 | 12 | Empty counts keep the faint "0" placeholder | The critic asked for a real 0; the spec has an empty count count as none, and a real 0 has to be typed over | n/a | Decided |
 | 13 | A mix's BES count is held to 0 up to the total, starting empty | The critic asked for 1 to total minus 1 with clamping on blur; fewer rules, and 0 or all is still a true answer | n/a | Decided |
+| 14 | A failed request reads "The cost could not be worked out."; a refused one reads the model's own reason as a sentence; the service controls keep their last reading | The raw client error showed, and the toggles flipped to No | `shots/r1/10-bes-over-max@1440.png` / `shots/r2/10-bes-over-max@1440.png` | Keep |
+| 15 | Past the model's limit of BES-hosted facility servers the result says so, for a mix as for all of them; the mix count is no longer held to the limit | Round 2: a typed 40 became 20 and the figure priced a different deployment, while 25 all hosted by BES blanked the result. One answer, and no figure for fewer servers than were entered | `shots/r2/07-large-all@1440.png` / `shots/r3/07-large-all@1440.png` | Keep |
+| 16 | The estimate's share slider fills from the start of its track | It filled from the middle notch, which is for a balance between two sides | `shots/r2/13-estimator-25@1440-deployment.png` / `shots/r3/13-estimator-25@1440-deployment.png` | Keep |
+| 17 | "A mix" stays available at one facility server, and a mix whose count is lowered shows the BES count held to it | Round 2's critic asked for the option disabled below two and a coloured note when a split becomes one sided. Same call as 11 and 13: the states are true and read correctly ("Client hosts 0"), a disabled option adds states, and severity colour is not for emphasis | `shots/r2/11-mix-one@1440-deployment.png`, `shots/r2/12-mix-then-lower@1440-deployment.png` | Decided; for the person to overrule |
+| 18 | Central server keeps "Hosted by BES" and "Client hosted" | Round 2's critic asked for "BES" and "Client" to match the row below; the longer labels are the wording the model's owner asked for, and "Central server: BES" does not say what BES does | n/a | Decided |
+| 19 | "Hosted by" keeps "Client" selected while the count is empty | Round 2's critic asked for no selection or a hidden row; a row that appears while typing moves everything under it, and an unselected row needs a new state | n/a | Decided |
+| 20 | Balanced wrapping stays on the "Set by" note and line details | Round 2's critic read the shorter lines as wasted width; the alternative leaves one or two words alone on a line | n/a | Decided |
 
 ## Critique findings set aside (round 1)
 
@@ -71,11 +77,20 @@ Three mockups from a capture of the build, one per stance, critiqued side by sid
 - **Amounts in ink, tabular total** (moderate). Predates this card.
 - **Band widths differ between cards** (minor). Taken for Central server only (ledger 2); Services keeps its compact on/off size.
 
+## Critique findings set aside (round 2)
+
+- Raised again, set aside as before: Services weight, the type scale, where "Estimate" sits on a line, amounts in ink, the result first at 390 wide, grouped digits, keeping the last figure with a retry.
+- **A client count that can be typed for a mix** (moderate). A second linked input is a feature; on the backlog.
+- **Estimate rows in fainter labels, the slider on its label's row, "From 40,000 × 50%"** (moderate). The rows share the hosting rows' grammar on purpose (ledger 7), and the derived note narrates.
+- **A period in the patients hint, a reworded mobile hint** (moderate). The model states no period; the mobile hint names the mistake.
+- **A lighter focus ring, Services segment width and label, line order, a reason line at Tiny** (minor). Predate this card or are set by the spec.
+
 ## Findings that did not hold (round 1)
 
 - "BES takes backups has no effect when the central server is client hosted": the backups lines at Tiny round to nothing and are left out, as the spec says.
 - "Opening the estimator writes the patients field": opening does not; entering a population does, which is what the spec says the estimate is for.
 - "A clone is charged while the central server is client hosted": that is the model (BES always hosts the clone).
+- Round 2, "the Central server line needs an Estimate tag when the patients come from the estimate": the tag marks a line that rests on an estimated parameter of the model, not on an estimated input.
 
 ## Backlog (feature ideas set aside)
 
@@ -84,3 +99,4 @@ Three mockups from a capture of the build, one per stance, critiqued side by sid
 - "No counts entered" in place of the size note until something is entered.
 - A "Use this" step on the patient estimate so it never overwrites a typed count.
 - Services as a quieter control.
+- For a mix, a client count that can be typed, linked to the BES count.

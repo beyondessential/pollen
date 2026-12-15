@@ -130,7 +130,7 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 									label="Facility servers BES hosts"
 									value={mixBes == null ? null : Math.min(mixBes, total)}
 									onChange={setMixBes}
-									max={Math.min(total, model.max_bes_facilities)}
+									max={total}
 									placeholder="0"
 								/>
 								<span className="calc-derived">Client hosts {clientFacilities.toLocaleString("en-NZ")}</span>
@@ -276,6 +276,7 @@ function PatientsFields({
 					<Field label="Likely seen in Tamanu" sub top>
 						<Slider
 							label="Share likely to be seen in Tamanu"
+							fromStart
 							value={share}
 							min={0}
 							max={100}

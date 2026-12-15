@@ -154,6 +154,8 @@ export function YesNo({
 }
 
 /// A slider with its reading above the track and what each end means below it.
+/// The fill shows a balance from the middle unless `fromStart` makes it a share
+/// of the whole, filled from the start.
 export function Slider({
 	value,
 	min,
@@ -165,6 +167,7 @@ export function Slider({
 	disabled = false,
 	startLabel,
 	endLabel,
+	fromStart = false,
 }: {
 	value: number;
 	min: number;
@@ -176,11 +179,12 @@ export function Slider({
 	disabled?: boolean;
 	startLabel?: string;
 	endLabel?: string;
+	fromStart?: boolean;
 }) {
 	// How far along the track the thumb is, from 0 to 1, for the fill.
 	const at = max > min ? (value - min) / (max - min) : 0;
 	return (
-		<div className="slider">
+		<div className={`slider${fromStart ? " slider-from-start" : ""}`}>
 			<span className="slider-v">{format(value)}</span>
 			<input
 				style={{ "--at": at } as CSSProperties}

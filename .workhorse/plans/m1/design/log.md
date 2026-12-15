@@ -23,13 +23,18 @@ No product reference was supplied. The references are the app's own neighbouring
 
 ## Where the run is
 
-- Step 3, polish. Round 1 reported (5 major, 10 moderate, 5 minor, before fixes). Round 2: a fresh critic on the rebuilt card (report `reports/r2-critic.md`): 2 major, 11 moderate, 10 minor. Its fixes are committed; round 3 is a fresh critic on that build and is the last the cap allows.
-- Scripts and screenshots are in the card's rig work directory: `shoot.mjs` (state matrix and element bounds), `capture.mjs` (standalone capture), `shotfile.mjs` and `shotstates.mjs` (mockups), `refs.mjs` (neighbouring surfaces), `slider.mjs` (the estimate at 25%), `crop.mjs` (side by side crops). Screenshots by round under `shots/r0` to `shots/r3`; mockups under `shots/mock`; critic reports under `reports/`.
+- Done at round 3, the cap. Round 1: 5 major, 10 moderate, 5 minor (before fixes). Round 2, a fresh critic on the rebuilt card: 2 major, 11 moderate, 10 minor. Round 3, a fresh critic on that build: no major, 11 moderate, 11 minor, and the build matches the mockup in every state it shows. One clean round is what the run's rigour asks for.
+- Findings have shrunk to the edges: what round 3 raised on the Deployment card is the ledger's own calls coming back (a mix at one server, marking the field past the limit) and copy preferences. What it raised elsewhere predates this card.
+- Differences from the mockup: the mockup has no page title (the capture cropped it out of nothing; the build's is unchanged), and it shows the card at 390 wide without the result above it, where the build keeps the existing order with the figure first.
+- Differences from the references: none listed by the critics for the Deployment card. The count input is now the bands' height and a third of the column in the migration estimator too (`shots/r1/migration-before-after.png`).
+- Unverified: feel was not measured (no filmstrips or input timing); the changes are static layout and copy. Firefox and Safari were not run; `text-wrap: balance` and the spinner removal are standard there but unseen.
+- Scripts and screenshots are in the card's rig work directory: `shoot.mjs` (state matrix and element bounds), `capture.mjs` (standalone capture), `shotfile.mjs` and `shotstates.mjs` (mockups), `refs.mjs` (neighbouring surfaces), `slider.mjs` (the estimate at 25%), `verify-mix.mjs` (retyping the count in a mix), `crop.mjs` (side by side crops). Screenshots by round under `shots/r0` to `shots/r3`; mockups under `shots/mock`; critic reports under `reports/` and kept with the card.
 
 ## Rigs and disk
 
 - Start: 81 GB free, card use 0 of 10 GB.
 - Round 1: 81 GB free, one lease (`design-loop/orchestrator`), one build (275 MB), rig memory 0.5 of 6.0 GB. The first build compiled every crate (13 minutes); later builds reuse them.
+- Round 3 end: 79 GB free, no leases, card use 0.9 of 10 GB, rig memory 0.
 - A lease taken with `--holder-pid parent` from a one-off shell ends when that shell does. The orchestrator's lease names the session's own process.
 
 ## Direction (step 2)
@@ -85,11 +90,20 @@ Three mockups from a capture of the build, one per stance, critiqued side by sid
 - **A period in the patients hint, a reworded mobile hint** (moderate). The model states no period; the mobile hint names the mistake.
 - **A lighter focus ring, Services segment width and label, line order, a reason line at Tiny** (minor). Predate this card or are set by the spec.
 
+## Critique findings set aside (round 3)
+
+- Raised again, set aside as before: "A mix" at one server (ledger 17), Services weight, grouped digits, where "Estimate" sits, the type scale, a retry on failure, the result first at 390 wide.
+- **Mark the count at fault past the limit, and repeat the number entered** (moderate). The result names the cause in words; a field error state is new states for an edge. On the backlog.
+- **A hint under Facility servers** ("One for each facility that runs its own Tamanu server") (moderate). The people pricing know what a facility server is; no walkthrough showed the mistake.
+- **"Work out from population" for "Estimate from population"** (moderate). The spec's own word, and the result's tag is a different place.
+- **"Internal pricing" in the top bar against "Not a price to the client"** (moderate). The top bar predates this card.
+
 ## Findings that did not hold (round 1)
 
 - "BES takes backups has no effect when the central server is client hosted": the backups lines at Tiny round to nothing and are left out, as the spec says.
 - "Opening the estimator writes the patients field": opening does not; entering a population does, which is what the spec says the estimate is for.
 - "A clone is charged while the central server is client hosted": that is the model (BES always hosts the clone).
+- Round 3, "lowering the count permanently lowers a mix's BES count": driven in the browser, the typed count comes back when the total rises again (`verify-mix.mjs`).
 - Round 2, "the Central server line needs an Estimate tag when the patients come from the estimate": the tag marks a line that rests on an estimated parameter of the model, not on an estimated input.
 
 ## Backlog (feature ideas set aside)
@@ -100,3 +114,4 @@ Three mockups from a capture of the build, one per stance, critiqued side by sid
 - A "Use this" step on the patient estimate so it never overwrites a typed count.
 - Services as a quieter control.
 - For a mix, a client count that can be typed, linked to the BES count.
+- Mark the count at fault when BES hosts more than the model prices.

@@ -26,4 +26,5 @@ Port the v2.6 hosting cost model into the internal pricing edition: size worked 
 - [x] Priced wizard UI: "hosted by BES" slider, service settings follow the size
 - [x] OpenAPI and generated types regenerated
 - [x] `just test`, typecheck, lint and e2e passing
-- [ ] Design loop: facility server rows, one control column and height, patient estimate on the card's rows, copy
+- [x] Design loop: facility server rows, one control column and height, patient estimate on the card's rows, copy
+- [x] Rig recipe (`.workhorse/rigs/app`), typecheck and e2e passing after the design loop

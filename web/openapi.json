@@ -332,7 +332,7 @@
         "tags": [
           "pricing"
         ],
-        "summary": "Price inputs set directly (the calculator).",
+        "summary": "Price a deployment described directly (the calculator): its size is worked\nout from the counts, and services left out follow the defaults for it.",
         "operationId": "pricing_cost",
         "requestBody": {
           "content": {
@@ -428,45 +428,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PlanCost"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetailsSchema"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/pricing/size": {
-      "post": {
-        "tags": [
-          "pricing"
-        ],
-        "summary": "Work out the size band, and facility servers, from sizing answers (the\ncalculator's estimator).",
-        "operationId": "pricing_size",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SizeArgs"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SizeEstimate"
                 }
               }
             }
@@ -766,6 +727,14 @@
         },
         "additionalProperties": false
       },
+      "CentralHosting": {
+        "type": "string",
+        "description": "Who hosts the central server.",
+        "enum": [
+          "bes",
+          "client"
+        ]
+      },
       "CloneMode": {
         "type": "string",
         "description": "The clone used to test upgrades.",
@@ -867,6 +836,8 @@
         "type": "object",
         "required": [
           "model_version",
+          "size",
+          "services",
           "lines",
           "monthly_usd",
           "annual_usd",
@@ -894,34 +865,65 @@
             "type": "number",
             "format": "double",
             "description": "The unrounded sum of the lines."
+          },
+          "services": {
+            "$ref": "#/components/schemas/Services",
+            "description": "The services priced, defaults for the size applied."
+          },
+          "size": {
+            "type": "string",
+            "description": "The deployment's size."
+          },
+          "size_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SizeBy",
+                "description": "The size each input gave, when the size was worked out from counts."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
       "CostInput": {
         "type": "object",
-        "description": "What a deployment is priced from.",
-        "required": [
-          "band",
-          "central_in_cloud",
-          "cloud_facilities",
-          "clone",
-          "backups",
-          "tupaia"
-        ],
+        "description": "What the calculator prices a deployment from (spec COST, The calculator).\nThe size is worked out from the counts; the services left out follow the\ndefaults for that size.",
         "properties": {
           "backups": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Omitted is on."
           },
-          "band": {
-            "type": "string",
-            "description": "A size band named in the pricing configuration."
+          "bes_facilities": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Facility servers BES hosts.",
+            "minimum": 0
           },
-          "central_in_cloud": {
-            "type": "boolean",
-            "description": "Whether the central server is in BES cloud. A client-hosted central\nserver costs BES nothing, though its clone still runs in BES cloud."
+          "central": {
+            "$ref": "#/components/schemas/CentralHosting",
+            "description": "Who hosts the central server. A client-hosted central server costs BES\nnothing, though BES still hosts its clone."
+          },
+          "client_facilities": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Facility servers the client hosts, on site or on a Tamanu Iti. They cost\nBES nothing but count towards the size.",
+            "minimum": 0
           },
           "clone": {
-            "$ref": "#/components/schemas/CloneMode"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CloneMode",
+                "description": "Omitted follows the default for the size."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "clone_uptime": {
             "type": [
@@ -931,22 +933,35 @@
             "format": "double",
             "description": "How much of the month a standard clone runs, as a fraction. Omitted\ntakes the configured share. Ignored unless the clone is standard."
           },
-          "cloud_facilities": {
+          "demo_training": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Omitted follows the default for the size."
+          },
+          "mobile_users": {
             "type": "integer",
-            "format": "int32",
-            "description": "Facility servers in BES cloud.",
+            "format": "int64",
+            "description": "Tamanu Mobile users.",
             "minimum": 0
           },
-          "demo_training": {
-            "type": "boolean",
-            "description": "A demo/training environment for the deployment, on unless declined."
+          "patients": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Patients with encounters in Tamanu.",
+            "minimum": 0
           },
           "tupaia": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Omitted follows the default for the size."
           },
           "windows_central": {
             "type": "boolean",
-            "description": "A Windows central server. Applies only while the central is in BES cloud."
+            "description": "A Windows central server. Applies only while BES hosts the central."
           },
           "windows_clone": {
             "type": "boolean"
@@ -954,7 +969,7 @@
           "windows_facilities": {
             "type": "integer",
             "format": "int32",
-            "description": "How many of the cloud facility servers run Windows (capped at their count).",
+            "description": "How many of the BES-hosted facility servers run Windows (capped at\ntheir count).",
             "minimum": 0
           }
         }
@@ -1373,59 +1388,6 @@
           }
         }
       },
-      "EstimatorOption": {
-        "type": "object",
-        "required": [
-          "id",
-          "label"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          }
-        }
-      },
-      "EstimatorQuestion": {
-        "type": "object",
-        "description": "A sizing question as the estimator offers it.",
-        "required": [
-          "id",
-          "label",
-          "options"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "options": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/EstimatorOption"
-            }
-          }
-        }
-      },
-      "EstimatorView": {
-        "type": "object",
-        "description": "The questions the estimator asks, taken from the ruleset.",
-        "required": [
-          "sizing"
-        ],
-        "properties": {
-          "sizing": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/EstimatorQuestion"
-            }
-          }
-        }
-      },
       "Evaluation": {
         "type": "object",
         "required": [
@@ -1506,7 +1468,7 @@
       },
       "FacilityGuess": {
         "type": "object",
-        "description": "The guessed cloud facility server count and what it rests on.",
+        "description": "The guessed BES-hosted facility server count and what it rests on.",
         "required": [
           "count",
           "total",
@@ -1523,13 +1485,13 @@
           "count": {
             "type": "integer",
             "format": "int32",
-            "description": "Facility servers in BES cloud as answered, before any setting.",
+            "description": "Facility servers BES hosts as answered, before any setting.",
             "minimum": 0
           },
           "total": {
             "type": "integer",
             "format": "int32",
-            "description": "All the deployment's facility servers, in BES cloud or not: the most a\nsetting can put in BES cloud.",
+            "description": "All the deployment's facility servers, whoever hosts them: the most a\nsetting can have BES host.",
             "minimum": 0
           }
         }
@@ -1746,7 +1708,7 @@
         "description": "A line of the breakdown. Ids are stable, so tests and the UI can key on them.",
         "enum": [
           "central_box",
-          "cloud_facilities",
+          "bes_facilities",
           "clone",
           "platform_share",
           "backups_ops_share",
@@ -2007,7 +1969,7 @@
           "input": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/CostInput",
+                "$ref": "#/components/schemas/SizedInput",
                 "description": "The inputs priced, overrides applied."
               },
               {
@@ -2039,14 +2001,23 @@
               "string",
               "null"
             ],
-            "description": "The derived size band, if the plan is sized."
+            "description": "The derived size, if the plan is sized."
           }
         }
       },
       "PlanOverrides": {
         "type": "object",
-        "description": "What the person pricing sets beside the plan. Never stored with it.",
+        "description": "What the person pricing sets beside the plan. Never stored with it. A\nsetting left out follows the plan, or the default for its size.",
         "properties": {
+          "bes_facilities": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Facility servers BES hosts, capped at the plan's facility servers.",
+            "minimum": 0
+          },
           "clone": {
             "oneOf": [
               {
@@ -2064,14 +2035,6 @@
             ],
             "format": "double"
           },
-          "cloud_facilities": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "minimum": 0
-          },
           "demo_training": {
             "type": [
               "boolean",
@@ -2086,10 +2049,9 @@
         "required": [
           "model",
           "bands",
-          "max_cloud_facilities",
-          "estimator",
-          "facility_guess_by_band",
-          "mix_share",
+          "max_bes_facilities",
+          "patient_share",
+          "patient_share_confidence",
           "facility_slider_question"
         ],
         "properties": {
@@ -2097,37 +2059,29 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ServerBox"
-            }
-          },
-          "estimator": {
-            "$ref": "#/components/schemas/EstimatorView",
-            "description": "The sizing questions the calculator's estimator asks."
-          },
-          "facility_guess_by_band": {
-            "type": "array",
-            "items": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 0
             },
-            "description": "For each band, in order, the facility servers if they all run in BES\ncloud."
+            "description": "The sizes, smallest first."
           },
           "facility_slider_question": {
             "type": "string",
-            "description": "The wizard question the cloud facility slider takes the place of."
+            "description": "The wizard question the BES-hosted facility slider takes the place of."
           },
-          "max_cloud_facilities": {
+          "max_bes_facilities": {
             "type": "integer",
             "format": "int32",
+            "description": "The most BES-hosted facility servers the model prices.",
             "minimum": 0
-          },
-          "mix_share": {
-            "type": "number",
-            "format": "double",
-            "description": "The share of the facility servers in BES cloud for a mix of both."
           },
           "model": {
             "type": "string"
+          },
+          "patient_share": {
+            "type": "number",
+            "format": "double",
+            "description": "The share of the population served the patient estimate starts at."
+          },
+          "patient_share_confidence": {
+            "$ref": "#/components/schemas/Confidence"
           }
         }
       },
@@ -2284,6 +2238,30 @@
         },
         "additionalProperties": false
       },
+      "Services": {
+        "type": "object",
+        "description": "The services a deployment is priced with, defaults for its size applied.",
+        "required": [
+          "clone",
+          "backups",
+          "tupaia",
+          "demo_training"
+        ],
+        "properties": {
+          "backups": {
+            "type": "boolean"
+          },
+          "clone": {
+            "$ref": "#/components/schemas/CloneMode"
+          },
+          "demo_training": {
+            "type": "boolean"
+          },
+          "tupaia": {
+            "type": "boolean"
+          }
+        }
+      },
       "Severity": {
         "type": "string",
         "description": "The viability axis (spec WIZ, Severity).",
@@ -2293,38 +2271,72 @@
           "Blocking"
         ]
       },
-      "SizeArgs": {
+      "SizeBy": {
         "type": "object",
+        "description": "The size each input gives on its own; the deployment's size is the largest.",
+        "required": [
+          "patients",
+          "facility_servers",
+          "mobile_users"
+        ],
         "properties": {
-          "answers": {
-            "type": "object",
-            "description": "Option ids keyed by sizing question id. Questions left out are unanswered.",
-            "additionalProperties": {
-              "type": "string"
-            },
-            "propertyNames": {
-              "type": "string"
-            }
+          "facility_servers": {
+            "type": "string",
+            "description": "From every facility server, hosted by BES or by the client."
+          },
+          "mobile_users": {
+            "type": "string",
+            "description": "From Tamanu Mobile users."
+          },
+          "patients": {
+            "type": "string",
+            "description": "From patients with encounters."
           }
         }
       },
-      "SizeEstimate": {
+      "SizedInput": {
         "type": "object",
+        "description": "What a deployment of a known size is priced from: the calculator's inputs\nonce sized, or a plan's answers in the priced wizard.",
+        "required": [
+          "band",
+          "central_bes",
+          "bes_facilities",
+          "services"
+        ],
         "properties": {
           "band": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The derived band; none until a sizing question is answered."
+            "type": "string",
+            "description": "A size named in the pricing configuration."
           },
-          "cloud_facilities": {
+          "bes_facilities": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Facility servers BES hosts.",
+            "minimum": 0
+          },
+          "central_bes": {
+            "type": "boolean",
+            "description": "Whether BES hosts the central server."
+          },
+          "clone_uptime": {
             "type": [
-              "integer",
+              "number",
               "null"
             ],
+            "format": "double"
+          },
+          "services": {
+            "$ref": "#/components/schemas/Services"
+          },
+          "windows_central": {
+            "type": "boolean"
+          },
+          "windows_clone": {
+            "type": "boolean"
+          },
+          "windows_facilities": {
+            "type": "integer",
             "format": "int32",
-            "description": "Facility servers in BES cloud if they all run there, once the facilities\nquestion is answered.",
             "minimum": 0
           }
         }

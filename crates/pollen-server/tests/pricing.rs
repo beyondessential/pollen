@@ -45,7 +45,11 @@ fn config_with(overrides: &Value) -> PricingConfig {
 }
 
 fn id(l: LineId) -> String {
-	serde_json::to_value(l).unwrap().as_str().unwrap().to_string()
+	serde_json::to_value(l)
+		.unwrap()
+		.as_str()
+		.unwrap()
+		.to_string()
 }
 
 fn line(cost: &CostBreakdown, l: LineId) -> Option<f64> {
@@ -76,7 +80,10 @@ fn matches_every_reference_case_to_the_cent() {
 			expected["size"].as_str().unwrap(),
 			"{name}: size"
 		);
-		let size_by = got.size_by.as_ref().expect("the calculator reports size_by");
+		let size_by = got
+			.size_by
+			.as_ref()
+			.expect("the calculator reports size_by");
 		for (k, v) in [
 			("patients", &size_by.patients),
 			("facility_servers", &size_by.facility_servers),
@@ -100,8 +107,11 @@ fn matches_every_reference_case_to_the_cent() {
 			expected["annual_usd"].as_f64().unwrap(),
 		);
 
-		let lines: BTreeMap<String, f64> =
-			got.lines.iter().map(|l| (id(l.id), l.monthly_usd)).collect();
+		let lines: BTreeMap<String, f64> = got
+			.lines
+			.iter()
+			.map(|l| (id(l.id), l.monthly_usd))
+			.collect();
 		let want: BTreeMap<String, f64> = expected["lines"]
 			.as_object()
 			.unwrap()
@@ -181,7 +191,10 @@ fn size_is_the_largest_input_and_client_servers_count_free() {
 		(json!({ "patients": 100_000 }), "Medium"),
 		(json!({ "patients": 100_001 }), "Large"),
 		(json!({ "bes_facilities": 1 }), "Tiny"),
-		(json!({ "bes_facilities": 1, "client_facilities": 1 }), "Small"),
+		(
+			json!({ "bes_facilities": 1, "client_facilities": 1 }),
+			"Small",
+		),
 		(json!({ "client_facilities": 20 }), "Medium"),
 		(json!({ "client_facilities": 21 }), "Large"),
 		(json!({ "mobile_users": 0 }), "Tiny"),
@@ -202,9 +215,7 @@ fn size_is_the_largest_input_and_client_servers_count_free() {
 #[test]
 fn backups_off_leaves_the_clone_alone() {
 	let config = bundled();
-	let a = config
-		.cost(&input(&json!({ "patients": 23000 })))
-		.unwrap();
+	let a = config.cost(&input(&json!({ "patients": 23000 }))).unwrap();
 	let b = config
 		.cost(&input(&json!({ "patients": 23000, "backups": false })))
 		.unwrap();
@@ -269,9 +280,7 @@ fn clone_uptime_scales_only_compute() {
 #[test]
 fn lines_carry_the_weakest_confidence_they_rest_on() {
 	let config = bundled();
-	let got = config
-		.cost(&input(&json!({ "patients": 23000 })))
-		.unwrap();
+	let got = config.cost(&input(&json!({ "patients": 23000 }))).unwrap();
 	let tag = |l: LineId| {
 		serde_json::to_value(got.lines.iter().find(|x| x.id == l).unwrap().confidence).unwrap()
 	};
@@ -308,9 +317,7 @@ fn refuses_more_bes_hosted_facility_servers_than_it_will_price() {
 	);
 	// A clone that never runs reads as 0%, not -0%.
 	let off = config
-		.cost(&input(
-			&json!({ "patients": 6000, "clone_uptime": -0.0 }),
-		))
+		.cost(&input(&json!({ "patients": 6000, "clone_uptime": -0.0 })))
 		.unwrap();
 	let clone = off.lines.iter().find(|l| l.id == LineId::Clone).unwrap();
 	assert_eq!(
@@ -359,7 +366,11 @@ fn matches_the_figures_the_model_update_publishes() {
 	let tiny = config
 		.cost(&input(&json!({ "patients": 500, "tupaia": true })))
 		.unwrap();
-	assert_cents("tiny tupaia", line(&tiny, LineId::TupaiaReporting).unwrap(), 65.25);
+	assert_cents(
+		"tiny tupaia",
+		line(&tiny, LineId::TupaiaReporting).unwrap(),
+		65.25,
+	);
 	// The demo/training line is the same at every size.
 	assert_cents("demo/training", config.demo_training_usd(), 135.71);
 	// Backup storage per size, from S3 usage by database size.
@@ -377,9 +388,7 @@ fn matches_the_figures_the_model_update_publishes() {
 #[test]
 fn backup_storage_follows_the_backups_share_and_goes_with_it() {
 	let config = bundled();
-	let on = config
-		.cost(&input(&json!({ "patients": 23000 })))
-		.unwrap();
+	let on = config.cost(&input(&json!({ "patients": 23000 }))).unwrap();
 	let ids: Vec<LineId> = on.lines.iter().map(|l| l.id).collect();
 	let ops = ids
 		.iter()
@@ -435,9 +444,7 @@ fn demo_training_is_one_flat_line_that_stands_apart_from_the_rest() {
 #[test]
 fn display_rounds_to_the_configured_step() {
 	let config = bundled();
-	let got = config
-		.cost(&input(&json!({ "patients": 6000 })))
-		.unwrap();
+	let got = config.cost(&input(&json!({ "patients": 6000 }))).unwrap();
 	// 423.08 a month. Each line rounds to $5 (80, 0, 85, 30, 5, 5, 135, 90)
 	// and the headline is their sum, so it adds up on the page.
 	assert_eq!(
@@ -657,7 +664,11 @@ async fn plan_reads_its_answers() {
 		assert_eq!(tiny["input"]["services"]["backups"], false);
 		assert_eq!(tiny["input"]["services"]["clone"], "off");
 		assert_eq!(tiny["input"]["services"]["demo_training"], false);
-		assert_cents("tiny", tiny["cost"]["monthly_usd"].as_f64().unwrap(), 110.15);
+		assert_cents(
+			"tiny",
+			tiny["cost"]["monthly_usd"].as_f64().unwrap(),
+			110.15,
+		);
 
 		// Backups off drops only the backups share: a clone set by the
 		// pricer stays.

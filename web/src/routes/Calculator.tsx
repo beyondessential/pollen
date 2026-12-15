@@ -228,7 +228,9 @@ function SizeNote({ cost, model }: { cost: CostBreakdown; model: PricingModelVie
 			: [];
 	return (
 		<span className="cost-size">
-			Deployment size: <strong>{cost.size}</strong>
+			<span>
+				Deployment size: <strong>{cost.size}</strong>
+			</span>
 			{setBy.length > 0 && <span className="cost-size-by">Set by {list(setBy)}</span>}
 		</span>
 	);

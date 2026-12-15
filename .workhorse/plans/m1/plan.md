@@ -21,5 +21,5 @@ Port the v2.6 hosting cost model into the internal pricing edition: size worked 
 - [x] Fixtures replaced, Rust tests updated
 - [x] Calculator UI: hosting, facility counts, mobile users, patients with estimate, size note, service toggles that remember a hand-made choice
 - [x] Priced wizard UI: "hosted by BES" slider, service settings follow the size
-- [ ] OpenAPI and generated types regenerated
-- [ ] `just test`, typecheck, lint and e2e passing
+- [x] OpenAPI and generated types regenerated
+- [x] `just test`, typecheck, lint and e2e passing

@@ -104,9 +104,9 @@ export function PlanCostControls({
 	return (
 		<div className="cost-control cost-adjust">
 			<span className="stat-k">Adjust</span>
-			<span className="cost-control-k">Upgrade smoke testing on a clone</span>
+			<span className="cost-control-k">Smoke testing clone</span>
 			<YesNo
-				label="Upgrade smoke testing on a clone"
+				label="Smoke testing clone"
 				value={clone !== "off"}
 				onChange={(on) => onSettings({ ...settings, clone: on ? "standard" : "off" })}
 			/>

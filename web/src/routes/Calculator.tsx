@@ -5,7 +5,8 @@ import { Chevron } from "../components/visuals";
 import { callPricing, useEdition } from "../edition";
 import type { CostBreakdown, CostInput, PricingModelView } from "../types";
 
-type FacilityMode = "bes" | "client" | "mix";
+/// Who hosts the facility servers.
+type Hosting = "bes" | "client" | "mix";
 
 /// The inputs a size can be set by, as the result names them.
 const SIZE_INPUTS = [
@@ -15,16 +16,17 @@ const SIZE_INPUTS = [
 ] as const;
 
 /// Price a deployment described directly (spec COST, The calculator). The
-/// server works out its size from the counts; the services follow the defaults
-/// for that size until they are set here.
+/// facility servers are counted once, then split by who hosts them. The server
+/// works out its size from the counts; the services follow the defaults for
+/// that size until they are set here.
 export default function Calculator({ model }: { model: PricingModelView }) {
 	const { pricingPath } = useEdition();
 	const [centralBes, setCentralBes] = useState(true);
-	const [facilityMode, setFacilityMode] = useState<FacilityMode>("client");
-	// One count while the facility servers are all one kind, two for a mix.
+	const [hosting, setHosting] = useState<Hosting>("client");
+	// Every facility server, whoever hosts it. Stays as entered when the hosting changes.
 	const [facilities, setFacilities] = useState<number | null>(null);
+	// How many of them BES hosts, for a mix.
 	const [mixBes, setMixBes] = useState<number | null>(null);
-	const [mixClient, setMixClient] = useState<number | null>(null);
 	const [mobileUsers, setMobileUsers] = useState<number | null>(null);
 	const [patients, setPatients] = useState<number | null>(null);
 	const [backups, setBackups] = useState(true);
@@ -36,10 +38,9 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 	const [cost, setCost] = useState<CostBreakdown | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
-	const besFacilities =
-		facilityMode === "bes" ? (facilities ?? 0) : facilityMode === "mix" ? (mixBes ?? 0) : 0;
-	const clientFacilities =
-		facilityMode === "client" ? (facilities ?? 0) : facilityMode === "mix" ? (mixClient ?? 0) : 0;
+	const total = facilities ?? 0;
+	const besFacilities = hosting === "bes" ? total : hosting === "mix" ? Math.min(mixBes ?? 0, total) : 0;
+	const clientFacilities = total - besFacilities;
 
 	useEffect(() => {
 		if (!pricingPath) return;
@@ -84,15 +85,6 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 		demoTraining,
 	]);
 
-	// A mix starts from the count already given, on the side it was given for.
-	function chooseFacilityMode(mode: FacilityMode) {
-		if (mode === "mix" && facilityMode !== "mix" && mixBes == null && mixClient == null) {
-			if (facilityMode === "bes") setMixBes(facilities);
-			else setMixClient(facilities);
-		}
-		setFacilityMode(mode);
-	}
-
 	const services = cost?.services;
 
 	return (
@@ -104,6 +96,7 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 					<Field label="Central server">
 						<Segmented
 							label="Central server"
+							thirds
 							options={[
 								{ id: "bes", label: "Hosted by BES" },
 								{ id: "client", label: "Client hosted" },
@@ -113,54 +106,34 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 						/>
 					</Field>
 					<Field label="Facility servers">
-						<div className="calc-stack">
-							<Segmented
-								label="Facility servers"
-								options={[
-									{ id: "bes" as const, label: "BES" },
-									{ id: "client" as const, label: "Client" },
-									{ id: "mix" as const, label: "A mix" },
-								]}
-								value={facilityMode}
-								onChange={chooseFacilityMode}
-							/>
-							{facilityMode === "mix" ? (
-								<div className="calc-counts">
-									<label className="calc-count">
-										<span>BES</span>
-										<Count
-											label="BES-hosted facility servers"
-											value={mixBes}
-											onChange={setMixBes}
-											max={model.max_bes_facilities}
-											placeholder="0"
-										/>
-									</label>
-									<label className="calc-count">
-										<span>Client</span>
-										<Count
-											label="Client-hosted facility servers"
-											value={mixClient}
-											onChange={setMixClient}
-											placeholder="0"
-										/>
-									</label>
-								</div>
-							) : (
+						<Count label="Facility servers" value={facilities} onChange={setFacilities} placeholder="0" />
+					</Field>
+					<Field label="Hosted by" sub>
+						<Segmented
+							label="Facility servers hosted by"
+							options={[
+								{ id: "bes" as const, label: "BES" },
+								{ id: "client" as const, label: "Client" },
+								{ id: "mix" as const, label: "A mix" },
+							]}
+							value={hosting}
+							onChange={setHosting}
+						/>
+					</Field>
+					{hosting === "mix" && (
+						<Field label="BES hosts" sub>
+							<div className="calc-inline">
 								<Count
-									label={
-										facilityMode === "bes"
-											? "BES-hosted facility servers"
-											: "Client-hosted facility servers"
-									}
-									value={facilities}
-									onChange={setFacilities}
-									max={facilityMode === "bes" ? model.max_bes_facilities : undefined}
+									label="Facility servers BES hosts"
+									value={mixBes == null ? null : Math.min(mixBes, total)}
+									onChange={setMixBes}
+									max={Math.min(total, model.max_bes_facilities)}
 									placeholder="0"
 								/>
-							)}
-						</div>
-					</Field>
+								<span className="calc-derived">Client hosts {clientFacilities.toLocaleString("en-NZ")}</span>
+							</div>
+						</Field>
+					)}
 					<Field label="Tamanu Mobile users">
 						<div className="calc-stack calc-stack-tight">
 							<Count
@@ -169,14 +142,10 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 								onChange={setMobileUsers}
 								placeholder="0"
 							/>
-							<p className="cost-hint">
-								Tamanu Mobile only. Staff using the desktop app on a tablet don't count.
-							</p>
+							<p className="cost-hint">Excludes staff using the desktop app on a tablet.</p>
 						</div>
 					</Field>
-					<Field label="Patients with encounters">
-						<PatientsInput model={model} value={patients} onChange={setPatients} />
-					</Field>
+					<PatientsFields model={model} value={patients} onChange={setPatients} />
 				</div>
 
 				<div className="card">
@@ -184,9 +153,9 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 					<Field label="BES takes backups">
 						<YesNo label="BES takes backups" value={backups} onChange={setBackups} />
 					</Field>
-					<Field label="Upgrade smoke testing on a clone">
+					<Field label="Smoke testing clone">
 						<YesNo
-							label="Upgrade smoke testing on a clone"
+							label="Smoke testing clone"
 							value={smokeTesting ?? (services != null && services.clone !== "off")}
 							onChange={setSmokeTesting}
 						/>
@@ -242,8 +211,9 @@ function list(items: string[]): string {
 }
 
 /// The patient count, with an estimate from the population served for when
-/// there is no history to count from.
-function PatientsInput({
+/// there is no history to count from. The estimate's inputs are further rows on
+/// the card's own grid, so this renders fields rather than a box.
+function PatientsFields({
 	model,
 	value,
 	onChange,
@@ -263,31 +233,33 @@ function PatientsInput({
 	}
 
 	return (
-		<div className="calc-stack calc-stack-tight">
-			<Count label="Patients with encounters" value={value} onChange={onChange} placeholder="0" />
-			<p className="cost-hint">Patients seen at least once. Not everyone registered.</p>
-			<button
-				type="button"
-				className={`calc-disclose${estimating ? " on" : ""}`}
-				aria-expanded={estimating}
-				onClick={() => setEstimating(!estimating)}
-			>
-				<Chevron size={14} />
-				<span>Estimate from population</span>
-			</button>
+		<>
+			<Field label="Patients seen in Tamanu">
+				<div className="calc-stack calc-stack-tight">
+					<Count label="Patients seen in Tamanu" value={value} onChange={onChange} placeholder="0" />
+					<p className="cost-hint">With at least one encounter, not everyone registered.</p>
+					<button
+						type="button"
+						className={`calc-disclose${estimating ? " on" : ""}`}
+						aria-expanded={estimating}
+						onClick={() => setEstimating(!estimating)}
+					>
+						<span>Estimate from population</span>
+						<Chevron size={14} />
+					</button>
+				</div>
+			</Field>
 			{estimating && (
-				<div className="estimator">
-					<label className="est-q">
-						<span className="est-label">Population served</span>
+				<>
+					<Field label="Population served" sub>
 						<Count
 							label="Population served"
 							value={population}
 							onChange={(p) => estimate(p, share)}
 							placeholder="0"
 						/>
-					</label>
-					<div className="est-q">
-						<span className="est-label">Likely to be seen in Tamanu</span>
+					</Field>
+					<Field label="Likely seen in Tamanu" sub top>
 						<Slider
 							label="Share likely to be seen in Tamanu"
 							value={share}
@@ -297,16 +269,28 @@ function PatientsInput({
 							onChange={(pct) => estimate(population, pct)}
 							format={(pct) => `${pct}%`}
 						/>
-					</div>
-				</div>
+					</Field>
+				</>
 			)}
-		</div>
+		</>
 	);
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+/// A labelled row of the card's grid. `sub` marks a row that belongs to the
+/// field above it, and `top` lines its label up with the top of its control.
+function Field({
+	label,
+	sub,
+	top,
+	children,
+}: {
+	label: string;
+	sub?: boolean;
+	top?: boolean;
+	children: ReactNode;
+}) {
 	return (
-		<div className="calc-field">
+		<div className={`calc-field${sub ? " calc-sub" : ""}${top ? " calc-top" : ""}`}>
 			<span className="calc-label">{label}</span>
 			{children}
 		</div>

@@ -78,13 +78,15 @@ export function CostCaveat({ cost }: { cost: CostBreakdown | null | undefined })
 			{display.margin > 0
 				? `${display.currency}, including a ${Math.round(display.margin * 100)}% margin.`
 				: `${display.currency} at cost. Not a price to the client.`}{" "}
-			Model {cost.model_version}.
+			<span className="cost-caveat-model">Model {cost.model_version}.</span>
 		</p>
 	);
 }
 
 /// A row of mutually exclusive options, styled as the wizard's size bands.
-/// `compact` sizes the buttons to their labels for an on/off choice.
+/// `compact` sizes the buttons to their labels for an on/off choice. `thirds`
+/// gives each option a third of the row, so a two-option row sits over a
+/// three-option row's options.
 export function Segmented<T extends string>({
 	options,
 	value,
@@ -92,6 +94,7 @@ export function Segmented<T extends string>({
 	disabled = false,
 	label,
 	compact = false,
+	thirds = false,
 }: {
 	options: { id: T; label: string }[];
 	value: T;
@@ -99,10 +102,11 @@ export function Segmented<T extends string>({
 	disabled?: boolean;
 	label: string;
 	compact?: boolean;
+	thirds?: boolean;
 }) {
 	return (
 		<div
-			className={`bandrow${compact ? " bandrow-compact" : ""}${options.length === 3 ? " bandrow-three" : ""}`}
+			className={`bandrow${compact ? " bandrow-compact" : ""}${thirds ? " bandrow-thirds" : ""}${options.length === 3 ? " bandrow-three" : ""}`}
 			role="radiogroup"
 			aria-label={label}
 		>

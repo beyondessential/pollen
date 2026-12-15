@@ -29,13 +29,13 @@ test("the calculator prices its inputs and follows each control", async ({ page 
 	await expect(size).toHaveText("Deployment size: Tiny");
 	await expect(page.locator(".calc-result .cost-caveat")).toContainText("Model v2.6 (15 Dec 2026)");
 	await expect(group("Tupaia reporting").getByRole("radio", { name: "No" })).toBeChecked();
-	await expect(group("Upgrade smoke testing on a clone").getByRole("radio", { name: "No" })).toBeChecked();
+	await expect(group("Smoke testing clone").getByRole("radio", { name: "No" })).toBeChecked();
 	await expect(page.getByText("BES cloud")).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "Estimate size" })).toHaveCount(0);
 
 	// Patients set the size, and the services come on above Tiny. Each line
 	// rounds to $5 (285, 180, 30, 20, 25, 135, 285) and the headline is their sum.
-	await count("Patients with encounters").fill("23000");
+	await count("Patients seen in Tamanu").fill("23000");
 	await expect(size).toHaveText("Deployment size: MediumSet by patients");
 	await expect(figure).toHaveText("$960");
 	await expect(group("Tupaia reporting").getByRole("radio", { name: "Yes" })).toBeChecked();
@@ -52,7 +52,7 @@ test("the calculator prices its inputs and follows each control", async ({ page 
 	await expect(lines).not.toContainText("Backups and clone feeding");
 
 	// Without smoke testing there is no clone.
-	await group("Upgrade smoke testing on a clone").getByRole("radio", { name: "No" }).click();
+	await group("Smoke testing clone").getByRole("radio", { name: "No" }).click();
 	await expect(lines).not.toContainText("Smoke testing clone");
 
 	// A client-hosted central drops the central server.
@@ -66,7 +66,7 @@ test("the calculator prices its inputs and follows each control", async ({ page 
 	await expect(figure).toHaveText("$30");
 
 	// A choice made by hand stays when the size changes.
-	await count("Patients with encounters").fill("6000");
+	await count("Patients seen in Tamanu").fill("6000");
 	await expect(size).toContainText("Small");
 	await expect(group("Tupaia reporting").getByRole("radio", { name: "No" })).toBeChecked();
 	await expect(group("Demo/training environment").getByRole("radio", { name: "No" })).toBeChecked();
@@ -80,35 +80,41 @@ test("the calculator sizes a deployment from its facility servers and mobile use
 	const count = (name: string) => page.getByRole("spinbutton", { name, exact: true });
 
 	// Facility servers hosted by BES are priced and size the deployment.
-	await group("Facility servers").getByRole("radio", { name: "BES", exact: true }).click();
-	await count("BES-hosted facility servers").fill("3");
+	await count("Facility servers").fill("3");
+	await group("Facility servers hosted by").getByRole("radio", { name: "BES", exact: true }).click();
 	await expect(size).toHaveText("Deployment size: SmallSet by facility servers");
 	await expect(lines).toContainText("3 × t4g.medium");
 
-	// A mix keeps the BES count and adds the client's, which size it too.
-	await group("Facility servers").getByRole("radio", { name: "A mix" }).click();
-	await expect(count("BES-hosted facility servers")).toHaveValue("3");
-	await count("Client-hosted facility servers").fill("4");
+	// A mix keeps the total, and BES hosts a share of it.
+	await group("Facility servers hosted by").getByRole("radio", { name: "A mix" }).click();
+	await expect(count("Facility servers")).toHaveValue("3");
+	await expect(page.getByText("Client hosts 3")).toBeVisible();
+	await count("Facility servers BES hosts").fill("2");
+	await expect(page.getByText("Client hosts 1")).toBeVisible();
+	await expect(lines).toContainText("2 × t4g.medium");
+
+	// The total sizes it whoever hosts the servers.
+	await count("Facility servers").fill("7");
 	await expect(size).toHaveText("Deployment size: MediumSet by facility servers");
-	await expect(lines).toContainText("3 × t4g.medium");
+	await expect(page.getByText("Client hosts 5")).toBeVisible();
 
 	// Client hosted prices none, though they still count.
-	await group("Facility servers").getByRole("radio", { name: "Client", exact: true }).click();
+	await group("Facility servers hosted by").getByRole("radio", { name: "Client", exact: true }).click();
 	await expect(lines).not.toContainText("BES-hosted facility servers");
-	await expect(size).toContainText("Small");
+	await expect(size).toContainText("Medium");
 
 	// Mobile users, and only Tamanu Mobile users.
-	await expect(page.getByText("Staff using the desktop app on a tablet don't count.")).toBeVisible();
+	await expect(page.getByText("Excludes staff using the desktop app on a tablet.")).toBeVisible();
 	await count("Tamanu Mobile users").fill("60");
 	await expect(size).toHaveText("Deployment size: LargeSet by Tamanu Mobile users");
 	await count("Tamanu Mobile users").fill("5");
-	await expect(size).toHaveText("Deployment size: SmallSet by facility servers and Tamanu Mobile users");
+	await expect(size).toHaveText("Deployment size: MediumSet by facility servers");
 });
 
 test("the calculator estimates patients from the population served", async ({ page }) => {
 	await page.goto(BASE);
 	const size = page.locator(".calc-result .cost-size");
-	const patients = page.getByRole("spinbutton", { name: "Patients with encounters", exact: true });
+	const patients = page.getByRole("spinbutton", { name: "Patients seen in Tamanu", exact: true });
 
 	await page.getByRole("button", { name: "Estimate from population" }).click();
 	const share = page.getByRole("slider", { name: "Share likely to be seen in Tamanu" });
@@ -133,7 +139,7 @@ test("a priced plan keeps a running cost beside the questions", async ({ page })
 	await expect(rail.locator(".cost-v")).toHaveCount(0);
 	await expect(rail).toContainText("Answer the first two questions to see a cost.");
 	// Nothing to adjust until there is a figure.
-	await expect(rail.getByRole("radiogroup", { name: "Upgrade smoke testing on a clone" })).toHaveCount(0);
+	await expect(rail.getByRole("radiogroup", { name: "Smoke testing clone" })).toHaveCount(0);
 
 	await answer(page, "How many people does the health system serve?", "Under 1,000");
 	await answer(page, "How many facilities will use Tamanu?", "One");
@@ -141,7 +147,7 @@ test("a priced plan keeps a running cost beside the questions", async ({ page })
 	// Tiny, central hosted by BES, client-hosted facilities, backups, and no
 	// clone or demo/training at Tiny (80 and 30).
 	await expect(rail.locator(".cost-v")).toHaveText("$110");
-	const smoke = rail.getByRole("radiogroup", { name: "Upgrade smoke testing on a clone" });
+	const smoke = rail.getByRole("radiogroup", { name: "Smoke testing clone" });
 	const demo = rail.getByRole("radiogroup", { name: "Demo/training environment" });
 	await expect(smoke.getByRole("radio", { name: "No" })).toBeChecked();
 	await expect(demo.getByRole("radio", { name: "No" })).toBeChecked();

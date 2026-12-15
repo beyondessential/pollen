@@ -10,6 +10,9 @@ Port the v2.6 hosting cost model into the internal pricing edition: size worked 
 - The patient estimate's starting share is a parameter (`patient_estimate`, Assumed, 50%) so it is not a number in the TSX.
 - `tests/fixtures/pricing_cases.json` is the v2.6 `test_cases.json` verbatim. Its inputs deserialise straight into the calculator's request, so the fixtures pin the API's names and defaults as well as the arithmetic.
 - The ruleset's own option labels ("BES cloud", "All in BES cloud") are public wizard copy and were left alone; changing them is a separate decision.
+- Design loop (15 Dec): the calculator needed design, since the facility servers field changes its layout. Three directions were mocked from a capture of the build and a fresh critic chose between them: a total count that is always there, a "Hosted by" row under it (BES, Client, A mix), and for a mix a "BES hosts" count with what is left for the client beside it. The slider and the two-count versions lost: a slider is imprecise at large counts, and two counts drop the mix the person pricing thinks in. The chosen mockup is `.workhorse/design/mockups/m1/calculator.html`, and the log with the taste ledger is `design/log.md` beside this plan.
+- The facility server count is never changed by the hosting choice. A mix's BES count is held to the total and to the most BES-hosted facility servers the model prices; hosted by BES with more than that shows the model's own message in place of a figure.
+- Copy settled in the design loop: "Patients seen in Tamanu" for the patient count, and "Smoke testing clone" for the clone setting in the calculator and the priced wizard's rail, matching the line it switches on.
 
 ## Checklist
 
@@ -23,3 +26,4 @@ Port the v2.6 hosting cost model into the internal pricing edition: size worked 
 - [x] Priced wizard UI: "hosted by BES" slider, service settings follow the size
 - [x] OpenAPI and generated types regenerated
 - [x] `just test`, typecheck, lint and e2e passing
+- [ ] Design loop: facility server rows, one control column and height, patient estimate on the card's rows, copy

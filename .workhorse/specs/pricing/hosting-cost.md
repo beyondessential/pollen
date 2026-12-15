@@ -125,9 +125,9 @@ The calculator prices a deployment described directly, for costing a proposal.
 Its controls are:
 
 - whether the central server is hosted by BES or client hosted;
-- where the facility servers run: hosted by BES, client hosted, or a mix, with how many there are, or for a mix how many of each;
+- how many facility servers there are, and who hosts them: BES, the client, or a mix, with how many of them BES hosts for a mix;
 - how many people use Tamanu Mobile;
-- how many patients have encounters in Tamanu, with an estimate from the population served;
+- how many patients have been seen in Tamanu, with an estimate from the population served;
 - whether BES takes backups, on by default;
 - whether upgrade smoke testing runs on a clone, priced as a standard clone at the configured share of the month;
 - whether the deployment has a demo/training environment;
@@ -140,9 +140,12 @@ The result shows the deployment's size beside the figure and, above the smallest
 
 - [ ] Changing any control updates the figure, the breakdown and the size straight away.
 - [ ] A count left empty counts as none.
+- [ ] The count of facility servers is always asked for, and stays as entered whichever hosting is chosen.
 - [ ] Choosing the facility servers as hosted by BES prices one facility server for each counted; choosing client hosted prices none, though they still count towards the size.
-- [ ] Choosing a mix asks how many of each, and prices the ones BES hosts.
+- [ ] Choosing a mix asks how many of the facility servers BES hosts, shows how many that leaves with the client, and prices the ones BES hosts.
+- [ ] BES cannot host more facility servers than there are.
 - [ ] The Tamanu Mobile users control says that desktop users on a tablet are not counted.
+- [ ] The patients control says that it counts patients with at least one encounter, not everyone registered.
 - [ ] The patient estimate sets the patient count to the population served times the share, rounded, and the share's starting value is the configured one.
 - [ ] The service controls follow the defaults for the size until they are set, and once set keep their setting when the size changes.
 - [ ] Turning backups off removes only the backups and clone feeding share and the backup storage.

@@ -109,6 +109,17 @@ test("the calculator sizes a deployment from its facility servers and mobile use
 	await expect(size).toHaveText("Deployment size: LargeSet by Tamanu Mobile users");
 	await count("Tamanu Mobile users").fill("5");
 	await expect(size).toHaveText("Deployment size: MediumSet by facility servers");
+
+	// More BES-hosted facility servers than the model prices is said plainly in
+	// place of a figure, and the service controls keep reading as they did.
+	await count("Facility servers").fill("25");
+	await expect(group("Tupaia reporting").getByRole("radio", { name: "Yes" })).toBeChecked();
+	await group("Facility servers hosted by").getByRole("radio", { name: "BES", exact: true }).click();
+	await expect(page.locator(".calc-result")).toContainText(
+		"At most 20 BES-hosted facility servers can be priced.",
+	);
+	await expect(page.locator(".calc-result .cost-v")).toHaveCount(0);
+	await expect(group("Tupaia reporting").getByRole("radio", { name: "Yes" })).toBeChecked();
 });
 
 test("the calculator estimates patients from the population served", async ({ page }) => {

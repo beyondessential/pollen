@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 
+import { ApiError } from "../api";
 import { Count, CostCaveat, CostSummary, Segmented, Slider, YesNo } from "../components/Cost";
 import { Chevron } from "../components/visuals";
 import { callPricing, useEdition } from "../edition";
@@ -37,6 +38,9 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 
 	const [cost, setCost] = useState<CostBreakdown | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	// The services as last priced, so a request that fails leaves the service
+	// controls reading as they did.
+	const [services, setServices] = useState<CostBreakdown["services"] | null>(null);
 
 	const total = facilities ?? 0;
 	const besFacilities = hosting === "bes" ? total : hosting === "mix" ? Math.min(mixBes ?? 0, total) : 0;
@@ -63,13 +67,14 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 		callPricing(pricingPath, "cost", input, controller.signal)
 			.then((c) => {
 				setCost(c);
+				setServices(c.services ?? null);
 				setError(null);
 			})
 			.catch((e: unknown) => {
 				if (controller.signal.aborted) return;
 				// A figure that could not be refreshed is not left standing.
 				setCost(null);
-				setError(e instanceof Error ? e.message : String(e));
+				setError(unpricedReason(e));
 			});
 		return () => controller.abort();
 	}, [
@@ -84,8 +89,6 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 		tupaia,
 		demoTraining,
 	]);
-
-	const services = cost?.services;
 
 	return (
 		<div className="calc">
@@ -203,6 +206,17 @@ function SizeNote({ cost, model }: { cost: CostBreakdown; model: PricingModelVie
 			{setBy.length > 0 && <span className="cost-size-by">Set by {list(setBy)}</span>}
 		</span>
 	);
+}
+
+/// Why there is no figure: the model's own reason where it refused what was
+/// entered, and one plain message for anything else.
+function unpricedReason(e: unknown): string {
+	const detail = e instanceof ApiError && e.status === 400 ? e.detail : null;
+	const title =
+		detail != null && typeof detail === "object" && "title" in detail ? detail.title : null;
+	if (typeof title !== "string") return "The cost could not be worked out.";
+	const reason = title.replace(/^invalid request:\s*/, "");
+	return `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`;
 }
 
 /// "a", "a and b", "a, b and c".

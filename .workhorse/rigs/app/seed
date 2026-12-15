@@ -1,0 +1,4 @@
+#!/bin/sh
+# Bring the template database up to the commit's schema. Safe to run again.
+set -e
+exec "$RIG_DATA_DIR/bin/migrate"

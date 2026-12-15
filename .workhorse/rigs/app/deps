@@ -1,0 +1,5 @@
+#!/bin/sh
+# Install the SPA's dependencies. Kept and linked into every build.
+set -e
+cd "$RIG_SOURCE/web"
+npm ci

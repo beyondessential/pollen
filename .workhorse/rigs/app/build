@@ -1,0 +1,14 @@
+#!/bin/sh
+# Build the SPA, then the server that embeds it, in $RIG_SOURCE.
+set -e
+cd "$RIG_SOURCE/web"
+npm run build
+
+cd "$RIG_SOURCE"
+# Third-party crates are compiled once and kept between commits.
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/pollen-rig/target}"
+# The SPA is already built above; the server only needs to embed it.
+SKIP_FRONTEND_BUILD=1 cargo build --locked --bin pollen-server --bin migrate
+
+mkdir -p "$RIG_DATA_DIR/bin"
+cp "$CARGO_TARGET_DIR/debug/pollen-server" "$CARGO_TARGET_DIR/debug/migrate" "$RIG_DATA_DIR/bin/"

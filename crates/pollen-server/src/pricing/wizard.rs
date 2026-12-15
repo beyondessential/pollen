@@ -6,15 +6,17 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::config::{Confidence, PricingConfig};
-use super::model::{CloneMode, CostBreakdown, CostInput, LineId};
+use super::model::{CloneMode, CostBreakdown, LineId, Services, SizedInput};
 use crate::error::Result;
 use crate::ruleset::{Answers, Ruleset, effective_answers, evaluate};
 
-/// What the person pricing sets beside the plan. Never stored with it.
+/// What the person pricing sets beside the plan. Never stored with it. A
+/// setting left out follows the plan, or the default for its size.
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 pub struct PlanOverrides {
+	/// Facility servers BES hosts, capped at the plan's facility servers.
 	#[serde(default)]
-	pub cloud_facilities: Option<u32>,
+	pub bes_facilities: Option<u32>,
 	#[serde(default)]
 	pub clone: Option<CloneMode>,
 	#[serde(default)]
@@ -34,13 +36,13 @@ pub struct OpenLine {
 	pub display_monthly: f64,
 }
 
-/// The guessed cloud facility server count and what it rests on.
+/// The guessed BES-hosted facility server count and what it rests on.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct FacilityGuess {
-	/// Facility servers in BES cloud as answered, before any setting.
+	/// Facility servers BES hosts as answered, before any setting.
 	pub count: u32,
-	/// All the deployment's facility servers, in BES cloud or not: the most a
-	/// setting can put in BES cloud.
+	/// All the deployment's facility servers, whoever hosts them: the most a
+	/// setting can have BES host.
 	pub total: u32,
 	pub confidence: Confidence,
 	pub basis: String,
@@ -48,13 +50,13 @@ pub struct FacilityGuess {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct PlanCost {
-	/// The derived size band, if the plan is sized.
+	/// The derived size, if the plan is sized.
 	pub size: Option<String>,
 	/// Why there is no figure, when there is none.
 	pub missing: Option<String>,
 	pub guess: FacilityGuess,
 	/// The inputs priced, overrides applied.
-	pub input: Option<CostInput>,
+	pub input: Option<SizedInput>,
 	pub cost: Option<CostBreakdown>,
 	pub open: Vec<OpenLine>,
 	pub notes: Vec<String>,
@@ -74,14 +76,14 @@ pub fn price_plan(
 	let evaluation = evaluate(ruleset, &sizing);
 	let answers = effective_answers(ruleset, answers);
 
-	let max = f64::from(config.max_cloud_facilities);
+	let max = f64::from(config.max_bes_facilities);
 	let total = w.facility_count.pick(&answers).round().clamp(0.0, max);
-	let guessed = (total * w.cloud_share.pick(&answers)).round();
+	let guessed = (total * w.bes_share.pick(&answers)).round();
 	let guess = FacilityGuess {
 		count: guessed as u32,
 		total: total as u32,
 		confidence: w.facility_count.confidence,
-		basis: format!("{} {}", w.facility_count.basis, w.cloud_share.basis),
+		basis: format!("{} {}", w.facility_count.basis, w.bes_share.basis),
 	};
 	let notes = w
 		.notes
@@ -93,7 +95,7 @@ pub fn price_plan(
 	let size = evaluation.derived.get("size").cloned();
 	let missing = match &size {
 		None => Some("Answer the first two questions to see a cost.".to_string()),
-		Some(s) if config.band(s).is_none() => Some(format!("The {s} band is not priced yet.")),
+		Some(s) if config.band(s).is_none() => Some(format!("The {s} size is not priced yet.")),
 		Some(_) => None,
 	};
 	let Some(band) = size.clone().filter(|_| missing.is_none()) else {
@@ -108,22 +110,27 @@ pub fn price_plan(
 		});
 	};
 
-	let input = CostInput {
-		band,
-		central_in_cloud: w.central_in_cloud.eval(&answers),
-		cloud_facilities: overrides
-			.cloud_facilities
+	// The clone and demo/training are the pricer's, following the size until
+	// set; backups and Tupaia are the plan's.
+	let defaults = config.default_services(&band);
+	let input = SizedInput {
+		central_bes: w.central_bes.eval(&answers),
+		bes_facilities: overrides
+			.bes_facilities
 			.map_or(guess.count, |n| n.min(guess.total)),
-		clone: overrides.clone.unwrap_or_default(),
+		services: Services {
+			clone: overrides.clone.unwrap_or(defaults.clone),
+			backups: w.backups.on.eval(&answers),
+			tupaia: w.tupaia.on.eval(&answers),
+			demo_training: overrides.demo_training.unwrap_or(defaults.demo_training),
+		},
 		clone_uptime: overrides.clone_uptime,
-		backups: w.backups.on.eval(&answers),
-		tupaia: w.tupaia.on.eval(&answers),
-		demo_training: overrides.demo_training.unwrap_or(true),
 		windows_central: false,
 		windows_facilities: 0,
 		windows_clone: false,
+		band,
 	};
-	let cost = config.cost(&input)?;
+	let cost = config.cost_for_band(&input)?;
 
 	let db_gb = config.band(&input.band).map_or(0.0, |b| b.db_gb);
 	let mut open = Vec::new();
@@ -131,7 +138,7 @@ pub fn price_plan(
 		open.push(OpenLine {
 			id: LineId::BackupsOpsShare,
 			label: "Backups".into(),
-			included: input.backups,
+			included: input.services.backups,
 			display_monthly: config.display_amount(config.backups_share(db_gb))
 				+ config.display_amount(config.s3_backup_share(db_gb)),
 		});
@@ -140,7 +147,7 @@ pub fn price_plan(
 		open.push(OpenLine {
 			id: LineId::TupaiaReporting,
 			label: "Tupaia reporting".into(),
-			included: input.tupaia,
+			included: input.services.tupaia,
 			display_monthly: config.display_amount(config.tupaia_addon(db_gb)),
 		});
 	}

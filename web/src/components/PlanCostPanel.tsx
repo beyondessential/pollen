@@ -7,17 +7,19 @@ import { CostCaveat, CostSummary, Slider, YesNo } from "./Cost";
 /// What the person pricing sets beside a plan (spec COST, The priced wizard).
 /// Held by the page and never stored with the plan.
 export type PlanSettings = {
-	/// Facility servers in BES cloud, or null to use the guess.
+	/// Facility servers BES hosts, or null to use the guess.
 	facilities: number | null;
-	clone: CloneMode;
-	/// A demo/training environment for the deployment, on unless declined.
-	demoTraining: boolean;
+	/// The clone, or null to follow the default for the plan's size.
+	clone: CloneMode | null;
+	/// A demo/training environment, or null to follow the default for the
+	/// plan's size.
+	demoTraining: boolean | null;
 };
 
 export const DEFAULT_SETTINGS: PlanSettings = {
 	facilities: null,
-	clone: "standard",
-	demoTraining: true,
+	clone: null,
+	demoTraining: null,
 };
 
 /// Price a plan as its answers and the pricer's settings stand. `facilities`
@@ -43,7 +45,7 @@ export function usePlanCost(
 			{
 				id: view.id,
 				overrides: {
-					cloud_facilities: facilities,
+					bes_facilities: facilities,
 					clone: settings.clone,
 					clone_uptime: null,
 					demo_training: settings.demoTraining,
@@ -85,27 +87,33 @@ export function PlanCostSummary({ plan }: { plan: PlanCost | null }) {
 	);
 }
 
-/// The clone setting, since it is not a client choice.
+/// The clone and demo/training settings, since they are not client choices.
+/// Each follows the default for the plan's size until it is set.
 export function PlanCostControls({
+	plan,
 	settings,
 	onSettings,
 }: {
+	plan: PlanCost;
 	settings: PlanSettings;
 	onSettings: (s: PlanSettings) => void;
 }) {
+	const services = plan.input?.services;
+	const clone = settings.clone ?? services?.clone ?? "off";
+	const demoTraining = settings.demoTraining ?? services?.demo_training ?? false;
 	return (
 		<div className="cost-control cost-adjust">
 			<span className="stat-k">Adjust</span>
 			<span className="cost-control-k">Upgrade smoke testing on a clone</span>
 			<YesNo
 				label="Upgrade smoke testing on a clone"
-				value={settings.clone !== "off"}
+				value={clone !== "off"}
 				onChange={(on) => onSettings({ ...settings, clone: on ? "standard" : "off" })}
 			/>
 			<span className="cost-control-k cost-control-gap">Demo/training environment</span>
 			<YesNo
 				label="Demo/training environment"
-				value={settings.demoTraining}
+				value={demoTraining}
 				onChange={(demoTraining) => onSettings({ ...settings, demoTraining })}
 			/>
 		</div>
@@ -127,13 +135,13 @@ export default function PlanCostPanel({
 	return (
 		<div className="cost-panel">
 			<PlanCostSummary plan={plan} />
-			{plan.cost && <PlanCostControls settings={settings} onSettings={onSettings} />}
+			{plan.cost && <PlanCostControls plan={plan} settings={settings} onSettings={onSettings} />}
 			<CostCaveat cost={plan.cost} />
 		</div>
 	);
 }
 
-/// How many of the facility servers run in BES cloud, starting at the guess.
+/// How many of the facility servers BES hosts, starting at the guess.
 /// Takes the place of the balance question in the flow (spec COST, The priced
 /// wizard).
 export function FacilityServersControl({
@@ -160,14 +168,14 @@ export function FacilityServersControl({
 		<div className="cost-control cost-control-flow">
 			{label && <span className="cost-control-k">{label}</span>}
 			<Slider
-				label="Facility servers in BES cloud"
+				label="Facility servers hosted by BES"
 				value={count}
 				min={0}
 				max={total}
 				onChange={(facilities) => onSettings({ ...settings, facilities })}
 				startLabel="Client hosted"
-				endLabel="BES cloud"
-				format={(n) => `${n} of ${total} in BES cloud`}
+				endLabel="Hosted by BES"
+				format={(n) => `${n} of ${total} hosted by BES`}
 			/>
 			<p className="cost-hint">
 				{total} facility server{total === 1 ? "" : "s"}, from the facilities answer.
@@ -192,7 +200,7 @@ export function FacilityServersControl({
 export function FacilityServersCard(props: Omit<Parameters<typeof FacilityServersControl>[0], "label">) {
 	return (
 		<div className="card">
-			<h3 className="qtitle">How many facility servers run in BES cloud?</h3>
+			<h3 className="qtitle">How many facility servers does BES host?</h3>
 			<FacilityServersControl {...props} />
 		</div>
 	);

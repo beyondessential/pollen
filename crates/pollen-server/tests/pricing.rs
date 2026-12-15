@@ -7,34 +7,17 @@ use std::collections::BTreeMap;
 
 use axum::http::StatusCode;
 use common::{PRICING_PATH, run_server};
-use pollen_server::pricing::{BUNDLED_PRICING, CloneMode, CostInput, PricingConfig};
+use pollen_server::pricing::{
+	BUNDLED_PRICING, CloneMode, CostBreakdown, CostInput, LineId, PricingConfig,
+};
 use serde_json::{Value, json};
 
 const FIXTURES: &str = include_str!("fixtures/pricing_cases.json");
 
-/// A fixture input, with the reference model's defaults for anything omitted.
-fn input_from_fixture(v: &Value) -> CostInput {
-	let band = v["band"].as_str().unwrap();
-	let mut name = band.to_string();
-	name[..1].make_ascii_uppercase();
-	CostInput {
-		band: name,
-		central_in_cloud: v["central"].as_str().unwrap_or("bescloud") == "bescloud",
-		cloud_facilities: v["cloud_facilities"].as_u64().unwrap_or(0) as u32,
-		clone: match v["clone"].as_str().unwrap_or("standard") {
-			"off" => CloneMode::Off,
-			"standard" => CloneMode::Standard,
-			"always_on" => CloneMode::AlwaysOn,
-			other => panic!("unknown clone mode {other}"),
-		},
-		clone_uptime: None,
-		backups: v["backups"].as_bool().unwrap_or(true),
-		tupaia: v["tupaia"].as_bool().unwrap_or(true),
-		demo_training: v["demo_training"].as_bool().unwrap_or(true),
-		windows_central: v["windows_central"].as_bool().unwrap_or(false),
-		windows_facilities: v["windows_facilities"].as_u64().unwrap_or(0) as u32,
-		windows_clone: v["windows_clone"].as_bool().unwrap_or(false),
-	}
+/// A fixture input, read as the calculator's request: the reference model's
+/// inputs and the endpoint's take the same names and the same defaults.
+fn input(v: &Value) -> CostInput {
+	serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("input {v}: {e}"))
 }
 
 fn assert_cents(what: &str, actual: f64, expected: f64) {
@@ -44,9 +27,13 @@ fn assert_cents(what: &str, actual: f64, expected: f64) {
 	);
 }
 
+fn bundled() -> PricingConfig {
+	PricingConfig::from_ron(BUNDLED_PRICING).unwrap()
+}
+
 /// A fixture's parameter override, applied to a copy of the configuration.
 fn config_with(overrides: &Value) -> PricingConfig {
-	let mut config = PricingConfig::from_ron(BUNDLED_PRICING).unwrap();
+	let mut config = bundled();
 	for (name, v) in overrides.as_object().into_iter().flatten() {
 		let v = v.as_f64().unwrap();
 		match name.as_str() {
@@ -57,23 +44,50 @@ fn config_with(overrides: &Value) -> PricingConfig {
 	config
 }
 
+fn id(l: LineId) -> String {
+	serde_json::to_value(l).unwrap().as_str().unwrap().to_string()
+}
+
+fn line(cost: &CostBreakdown, l: LineId) -> Option<f64> {
+	cost.lines.iter().find(|x| x.id == l).map(|x| x.monthly_usd)
+}
+
 #[test]
 fn matches_every_reference_case_to_the_cent() {
 	let fixtures: Value = serde_json::from_str(FIXTURES).unwrap();
 	let examples = fixtures["examples"].as_array().unwrap();
 	let grid = fixtures["grid"].as_array().unwrap();
-	assert_eq!(examples.len() + grid.len(), 589);
+	assert_eq!(examples.len(), 15);
+	assert_eq!(grid.len(), 864);
 
 	for (i, case) in examples.iter().chain(grid).enumerate() {
 		let name = case["name"]
 			.as_str()
 			.map_or(format!("case {i}"), str::to_string);
 		let config = config_with(&case["params_override"]);
-		let input = input_from_fixture(&case["input"]);
 		let got = config
-			.cost(&input)
+			.cost(&input(&case["input"]))
 			.unwrap_or_else(|e| panic!("{name}: {e}"));
 		let expected = &case["expected"];
+
+		// The size, and the size each input gave on its own.
+		assert_eq!(
+			got.size.to_lowercase(),
+			expected["size"].as_str().unwrap(),
+			"{name}: size"
+		);
+		let size_by = got.size_by.as_ref().expect("the calculator reports size_by");
+		for (k, v) in [
+			("patients", &size_by.patients),
+			("facility_servers", &size_by.facility_servers),
+			("mobile_users", &size_by.mobile_users),
+		] {
+			assert_eq!(
+				v.to_lowercase(),
+				expected["size_by"][k].as_str().unwrap(),
+				"{name}: size by {k}"
+			);
+		}
 
 		assert_cents(
 			&format!("{name} monthly"),
@@ -86,20 +100,8 @@ fn matches_every_reference_case_to_the_cent() {
 			expected["annual_usd"].as_f64().unwrap(),
 		);
 
-		let lines: BTreeMap<String, f64> = got
-			.lines
-			.iter()
-			.map(|l| {
-				(
-					serde_json::to_value(l.id)
-						.unwrap()
-						.as_str()
-						.unwrap()
-						.to_string(),
-					l.monthly_usd,
-				)
-			})
-			.collect();
+		let lines: BTreeMap<String, f64> =
+			got.lines.iter().map(|l| (id(l.id), l.monthly_usd)).collect();
 		let want: BTreeMap<String, f64> = expected["lines"]
 			.as_object()
 			.unwrap()
@@ -138,47 +140,99 @@ fn matches_every_reference_case_to_the_cent() {
 }
 
 #[test]
+fn services_default_by_size_and_keep_what_is_set() {
+	let config = bundled();
+	let services = |v: Value| config.cost(&input(&v)).unwrap().services;
+
+	// Tiny: backups only.
+	let tiny = services(json!({ "patients": 500 }));
+	assert_eq!(tiny.clone, CloneMode::Off);
+	assert!(tiny.backups && !tiny.tupaia && !tiny.demo_training);
+
+	// Above Tiny: everything.
+	for v in [
+		json!({ "patients": 1000 }),
+		json!({ "client_facilities": 2 }),
+		json!({ "mobile_users": 1 }),
+	] {
+		let s = services(v.clone());
+		assert_eq!(s.clone, CloneMode::Standard, "{v}");
+		assert!(s.backups && s.tupaia && s.demo_training, "{v}");
+	}
+
+	// What is set stays set, whichever way the size goes.
+	let set = json!({ "clone": "off", "tupaia": false, "demo_training": true, "backups": false });
+	for patients in [500, 6000, 150_000] {
+		let mut v = set.clone();
+		v["patients"] = json!(patients);
+		let s = services(v);
+		assert_eq!(s.clone, CloneMode::Off);
+		assert!(!s.tupaia && s.demo_training && !s.backups);
+	}
+}
+
+#[test]
+fn size_is_the_largest_input_and_client_servers_count_free() {
+	let config = bundled();
+	// Each cut-off is the top of its size.
+	for (v, size) in [
+		(json!({ "patients": 999 }), "Tiny"),
+		(json!({ "patients": 1000 }), "Small"),
+		(json!({ "patients": 100_000 }), "Medium"),
+		(json!({ "patients": 100_001 }), "Large"),
+		(json!({ "bes_facilities": 1 }), "Tiny"),
+		(json!({ "bes_facilities": 1, "client_facilities": 1 }), "Small"),
+		(json!({ "client_facilities": 20 }), "Medium"),
+		(json!({ "client_facilities": 21 }), "Large"),
+		(json!({ "mobile_users": 0 }), "Tiny"),
+		(json!({ "mobile_users": 10 }), "Small"),
+		(json!({ "mobile_users": 50 }), "Medium"),
+		(json!({ "mobile_users": 51 }), "Large"),
+	] {
+		assert_eq!(config.cost(&input(&v)).unwrap().size, size, "{v}");
+	}
+	// Client-hosted facility servers size the deployment and cost nothing.
+	let got = config
+		.cost(&input(&json!({ "patients": 500, "client_facilities": 4 })))
+		.unwrap();
+	assert_eq!(got.size, "Small");
+	assert_eq!(line(&got, LineId::BesFacilities), Some(0.0));
+}
+
+#[test]
 fn backups_off_leaves_the_clone_alone() {
-	let config = PricingConfig::from_ron(BUNDLED_PRICING).unwrap();
-	let on = input_from_fixture(&json!({ "band": "medium" }));
-	let off = CostInput {
-		backups: false,
-		..on.clone()
-	};
-	let a = config.cost(&on).unwrap();
-	let b = config.cost(&off).unwrap();
+	let config = bundled();
+	let a = config
+		.cost(&input(&json!({ "patients": 23000 })))
+		.unwrap();
+	let b = config
+		.cost(&input(&json!({ "patients": 23000, "backups": false })))
+		.unwrap();
 	assert_cents("difference", a.monthly_usd - b.monthly_usd, {
 		let db = config.band("Medium").unwrap().db_gb;
 		config.backups_share(db) + config.s3_backup_share(db)
 	});
-	assert!(
-		b.lines
-			.iter()
-			.any(|l| l.id == pollen_server::pricing::LineId::Clone)
-	);
+	assert!(line(&b, LineId::Clone).is_some());
 }
 
 #[test]
-fn windows_needs_a_cloud_box_to_cost_anything() {
-	let config = PricingConfig::from_ron(BUNDLED_PRICING).unwrap();
-	// A client-hosted Windows central, Windows facilities beyond the cloud
+fn windows_needs_a_bes_hosted_box_to_cost_anything() {
+	let config = bundled();
+	// A client-hosted Windows central, Windows facilities beyond the BES-hosted
 	// count, and a Windows clone with no clone all cost BES nothing extra.
-	let input = input_from_fixture(&json!({
-		"band": "small", "central": "onprem", "clone": "off",
-		"windows_central": true, "windows_facilities": 3, "windows_clone": true,
-	}));
-	let got = config.cost(&input).unwrap();
-	assert!(
-		got.lines
-			.iter()
-			.all(|l| l.id != pollen_server::pricing::LineId::WindowsExtra)
-	);
+	let got = config
+		.cost(&input(&json!({
+			"patients": 6000, "central": "client", "clone": "off", "client_facilities": 3,
+			"windows_central": true, "windows_facilities": 3, "windows_clone": true,
+		})))
+		.unwrap();
+	assert!(line(&got, LineId::WindowsExtra).is_none());
 }
 
 #[test]
 fn clone_uptime_scales_only_compute() {
-	let config = PricingConfig::from_ron(BUNDLED_PRICING).unwrap();
-	let base = input_from_fixture(&json!({ "band": "small" }));
+	let config = bundled();
+	let base = input(&json!({ "patients": 6000 }));
 	let at = |u: f64| {
 		config
 			.cost(&CostInput {
@@ -191,7 +245,7 @@ fn clone_uptime_scales_only_compute() {
 	// Always-on equals a standard clone at 100%.
 	let always = config
 		.cost(&CostInput {
-			clone: CloneMode::AlwaysOn,
+			clone: Some(CloneMode::AlwaysOn),
 			..base.clone()
 		})
 		.unwrap()
@@ -214,59 +268,51 @@ fn clone_uptime_scales_only_compute() {
 
 #[test]
 fn lines_carry_the_weakest_confidence_they_rest_on() {
-	let config = PricingConfig::from_ron(BUNDLED_PRICING).unwrap();
+	let config = bundled();
 	let got = config
-		.cost(&input_from_fixture(
-			&json!({ "band": "medium", "tupaia": true }),
-		))
+		.cost(&input(&json!({ "patients": 23000 })))
 		.unwrap();
-	let tag = |id: pollen_server::pricing::LineId| {
-		serde_json::to_value(got.lines.iter().find(|l| l.id == id).unwrap().confidence).unwrap()
+	let tag = |l: LineId| {
+		serde_json::to_value(got.lines.iter().find(|x| x.id == l).unwrap().confidence).unwrap()
 	};
-	use pollen_server::pricing::LineId::*;
 	// Rates read from price lists.
-	assert_eq!(tag(CentralBox), "Read");
+	assert_eq!(tag(LineId::CentralBox), "Read");
 	// Allocations of shared accounts.
-	assert_eq!(tag(PlatformShare), "Estimated");
-	assert_eq!(tag(Clone), "Estimated");
-	assert_eq!(tag(TupaiaReporting), "Estimated");
+	assert_eq!(tag(LineId::PlatformShare), "Estimated");
+	assert_eq!(tag(LineId::Clone), "Estimated");
+	assert_eq!(tag(LineId::TupaiaReporting), "Estimated");
 	// A share of the data cluster, by an estimated database size.
-	assert_eq!(tag(BackupsOpsShare), "Estimated");
+	assert_eq!(tag(LineId::BackupsOpsShare), "Estimated");
 }
 
 #[test]
-fn refuses_more_facility_servers_than_it_will_price() {
-	let config = PricingConfig::from_ron(BUNDLED_PRICING).unwrap();
-	let base = input_from_fixture(&json!({ "band": "small" }));
-	let max = config.max_cloud_facilities;
+fn refuses_more_bes_hosted_facility_servers_than_it_will_price() {
+	let config = bundled();
+	let max = config.max_bes_facilities;
+	let with = |n: u32| {
+		config.cost(&CostInput {
+			bes_facilities: n,
+			..CostInput::default()
+		})
+	};
+	assert!(with(max).is_ok());
+	assert!(with(max + 1).is_err());
+	// The client may host as many as it likes: they cost BES nothing.
 	assert!(
 		config
 			.cost(&CostInput {
-				cloud_facilities: max,
-				..base.clone()
+				client_facilities: 500,
+				..CostInput::default()
 			})
 			.is_ok()
 	);
-	assert!(
-		config
-			.cost(&CostInput {
-				cloud_facilities: max + 1,
-				..base.clone()
-			})
-			.is_err()
-	);
 	// A clone that never runs reads as 0%, not -0%.
 	let off = config
-		.cost(&CostInput {
-			clone_uptime: Some(-0.0),
-			..base
-		})
+		.cost(&input(
+			&json!({ "patients": 6000, "clone_uptime": -0.0 }),
+		))
 		.unwrap();
-	let clone = off
-		.lines
-		.iter()
-		.find(|l| l.id == pollen_server::pricing::LineId::Clone)
-		.unwrap();
+	let clone = off.lines.iter().find(|l| l.id == LineId::Clone).unwrap();
 	assert_eq!(
 		clone.detail.as_deref(),
 		Some("Compute 0% of the month, storage always")
@@ -275,14 +321,14 @@ fn refuses_more_facility_servers_than_it_will_price() {
 
 #[test]
 fn shows_storage_with_a_thousands_separator() {
-	let config = PricingConfig::from_ron(BUNDLED_PRICING).unwrap();
+	let config = bundled();
 	let got = config
-		.cost(&input_from_fixture(&json!({ "band": "large" })))
+		.cost(&input(&json!({ "patients": 150_000 })))
 		.unwrap();
 	let central = got
 		.lines
 		.iter()
-		.find(|l| l.id == pollen_server::pricing::LineId::CentralBox)
+		.find(|l| l.id == LineId::CentralBox)
 		.unwrap();
 	assert!(
 		central
@@ -295,35 +341,28 @@ fn shows_storage_with_a_thousands_separator() {
 
 #[test]
 fn matches_the_figures_the_model_update_publishes() {
-	let config = PricingConfig::from_ron(BUNDLED_PRICING).unwrap();
-	// Central in BES cloud, clone, backups: without demo/training and Tupaia,
-	// with demo/training, and with Tupaia too.
-	for (band, plain, with_demo, with_tupaia) in [
-		("tiny", 195.0, 331.0, 418.0),
-		("small", 200.0, 336.0, 445.0),
-		("medium", 542.0, 677.0, 982.0),
-		("large", 1017.0, 1153.0, 1583.0),
+	let config = bundled();
+	assert_eq!(config.version, "v2.6 (15 Dec 2026)");
+	// Central hosted by BES, no BES-hosted facility servers, defaults.
+	for (patients, total) in [
+		(500, 111.0),
+		(6000, 423.0),
+		(23000, 960.0),
+		(150_000, 1561.0),
 	] {
-		let base = input_from_fixture(&json!({
-			"band": band, "tupaia": false, "demo_training": false
-		}));
-		let demo = CostInput {
-			demo_training: true,
-			..base.clone()
-		};
-		let full = CostInput {
-			tupaia: true,
-			..demo.clone()
-		};
-		let monthly = |i: &CostInput| config.cost(i).unwrap().monthly_usd.round();
-		assert_eq!(monthly(&base), plain, "{band}");
-		assert_eq!(monthly(&demo), with_demo, "{band}");
-		assert_eq!(monthly(&full), with_tupaia, "{band}");
+		let got = config
+			.cost(&input(&json!({ "patients": patients })))
+			.unwrap();
+		assert_eq!(got.monthly_usd.round(), total, "{patients}");
 	}
-	// The demo/training line is the same for every band, and the model's own
-	// breakdown puts it after backup storage and before Tupaia reporting.
+	// Tupaia reporting at Tiny, when someone ticks it.
+	let tiny = config
+		.cost(&input(&json!({ "patients": 500, "tupaia": true })))
+		.unwrap();
+	assert_cents("tiny tupaia", line(&tiny, LineId::TupaiaReporting).unwrap(), 65.25);
+	// The demo/training line is the same at every size.
 	assert_cents("demo/training", config.demo_training_usd(), 135.71);
-	// Backup storage per band, from S3 usage by database size.
+	// Backup storage per size, from S3 usage by database size.
 	for (band, usd) in [
 		("Tiny", 0.60),
 		("Small", 3.01),
@@ -337,10 +376,9 @@ fn matches_the_figures_the_model_update_publishes() {
 
 #[test]
 fn backup_storage_follows_the_backups_share_and_goes_with_it() {
-	use pollen_server::pricing::LineId;
-	let config = PricingConfig::from_ron(BUNDLED_PRICING).unwrap();
+	let config = bundled();
 	let on = config
-		.cost(&input_from_fixture(&json!({ "band": "medium" })))
+		.cost(&input(&json!({ "patients": 23000 })))
 		.unwrap();
 	let ids: Vec<LineId> = on.lines.iter().map(|l| l.id).collect();
 	let ops = ids
@@ -353,70 +391,61 @@ fn backup_storage_follows_the_backups_share_and_goes_with_it() {
 		"straight after the ops share"
 	);
 	let off = config
-		.cost(&input_from_fixture(
-			&json!({ "band": "medium", "backups": false }),
-		))
+		.cost(&input(&json!({ "patients": 23000, "backups": false })))
 		.unwrap();
-	assert!(
-		off.lines
-			.iter()
-			.all(|l| l.id != LineId::BackupStorage && l.id != LineId::BackupsOpsShare)
-	);
+	assert!(line(&off, LineId::BackupStorage).is_none());
+	assert!(line(&off, LineId::BackupsOpsShare).is_none());
 }
 
 #[test]
 fn demo_training_is_one_flat_line_that_stands_apart_from_the_rest() {
-	use pollen_server::pricing::LineId;
-	let config = PricingConfig::from_ron(BUNDLED_PRICING).unwrap();
-	let demo = |i: &Value| {
-		config
-			.cost(&input_from_fixture(i))
-			.unwrap()
-			.lines
-			.into_iter()
-			.find(|l| l.id == LineId::DemoTraining)
-			.map(|l| l.monthly_usd)
-	};
-	// The same for every band, and with the central, clone and backups all
-	// off.
-	for band in ["tiny", "small", "medium", "large"] {
-		assert_cents(band, demo(&json!({ "band": band })).unwrap(), 135.71);
+	let config = bundled();
+	let demo = |v: Value| line(&config.cost(&input(&v)).unwrap(), LineId::DemoTraining);
+	// The same at every size, and with the central, clone and backups all off.
+	for patients in [500, 6000, 23000, 150_000] {
+		assert_cents(
+			&patients.to_string(),
+			demo(json!({ "patients": patients, "demo_training": true })).unwrap(),
+			135.71,
+		);
 	}
 	assert_cents(
 		"stripped back",
-		demo(&json!({ "band": "large", "central": "onprem", "clone": "off", "backups": false }))
-			.unwrap(),
+		demo(json!({
+			"patients": 150_000, "central": "client", "clone": "off", "backups": false
+		}))
+		.unwrap(),
 		135.71,
 	);
-	assert!(demo(&json!({ "band": "small", "demo_training": false })).is_none());
+	assert!(demo(json!({ "patients": 6000, "demo_training": false })).is_none());
 
 	// After backup storage, before Tupaia reporting.
 	let ids: Vec<LineId> = config
-		.cost(&input_from_fixture(&json!({ "band": "medium" })))
+		.cost(&input(&json!({ "patients": 23000 })))
 		.unwrap()
 		.lines
 		.iter()
 		.map(|l| l.id)
 		.collect();
-	let at = |id| ids.iter().position(|i| *i == id).unwrap();
+	let at = |l| ids.iter().position(|i| *i == l).unwrap();
 	assert_eq!(at(LineId::DemoTraining), at(LineId::BackupStorage) + 1);
 	assert_eq!(at(LineId::TupaiaReporting), at(LineId::DemoTraining) + 1);
 }
 
 #[test]
 fn display_rounds_to_the_configured_step() {
-	let config = PricingConfig::from_ron(BUNDLED_PRICING).unwrap();
+	let config = bundled();
 	let got = config
-		.cost(&input_from_fixture(&json!({ "band": "small" })))
+		.cost(&input(&json!({ "patients": 6000 })))
 		.unwrap();
-	// 444.77 a month. Each line rounds to $5 (80, 0, 85, 30, 5, 5, 135, 110) and the
-	// headline is their sum, so it adds up on the page.
+	// 423.08 a month. Each line rounds to $5 (80, 0, 85, 30, 5, 5, 135, 90)
+	// and the headline is their sum, so it adds up on the page.
 	assert_eq!(
 		got.display.lines,
-		vec![80.0, 0.0, 85.0, 30.0, 5.0, 5.0, 135.0, 110.0]
+		vec![80.0, 0.0, 85.0, 30.0, 5.0, 5.0, 135.0, 90.0]
 	);
-	assert_eq!(got.display.monthly, 450.0);
-	assert_eq!(got.display.annual, 5400.0);
+	assert_eq!(got.display.monthly, 430.0);
+	assert_eq!(got.display.annual, 5160.0);
 	assert_eq!(got.display.currency, "USD");
 }
 
@@ -425,7 +454,7 @@ fn display_rounds_to_the_configured_step() {
 #[tokio::test(flavor = "multi_thread")]
 async fn endpoints_hide_behind_the_pricing_path() {
 	run_server(|server, _conn| async move {
-		for fn_ in ["model", "cost", "size", "plan"] {
+		for fn_ in ["model", "cost", "plan"] {
 			let path = format!("/api/pricing/{fn_}");
 			server
 				.post(&path)
@@ -446,31 +475,50 @@ async fn endpoints_hide_behind_the_pricing_path() {
 			.await
 			.json();
 		assert_eq!(model["bands"].as_array().unwrap().len(), 4);
+		assert_eq!(model["max_bes_facilities"], 20);
+		assert_eq!(model["patient_share"], 0.5);
+		assert_eq!(model["facility_slider_question"], "hosting_balance");
 	})
 	.await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn calculator_prices_inputs() {
+async fn calculator_prices_a_deployment_and_sizes_it() {
 	run_server(|server, _conn| async move {
 		let got: Value = server
 			.post("/api/pricing/cost")
 			.add_header("x-pricing-path", PRICING_PATH.as_str())
 			.json(&json!({
-				"band": "Medium", "central_in_cloud": true, "cloud_facilities": 2,
-				"clone": "standard", "backups": true, "tupaia": true,
+				"patients": 12000, "mobile_users": 20, "central": "bes",
+				"bes_facilities": 2, "client_facilities": 2,
 			}))
 			.await
 			.json();
-		assert_cents("monthly", got["monthly_usd"].as_f64().unwrap(), 1120.03);
+		assert_cents("monthly", got["monthly_usd"].as_f64().unwrap(), 1098.34);
+		assert_eq!(got["size"], "Medium");
+		assert_eq!(
+			got["size_by"],
+			json!({ "patients": "Medium", "facility_servers": "Small", "mobile_users": "Medium" })
+		);
+		assert_eq!(
+			got["services"],
+			json!({ "clone": "standard", "backups": true, "tupaia": true, "demo_training": true })
+		);
+
+		// An empty request is a Tiny deployment with a BES-hosted central.
+		let empty: Value = server
+			.post("/api/pricing/cost")
+			.add_header("x-pricing-path", PRICING_PATH.as_str())
+			.json(&json!({}))
+			.await
+			.json();
+		assert_eq!(empty["size"], "Tiny");
+		assert_cents("empty", empty["monthly_usd"].as_f64().unwrap(), 111.29);
 
 		server
 			.post("/api/pricing/cost")
 			.add_header("x-pricing-path", PRICING_PATH.as_str())
-			.json(&json!({
-				"band": "Enterprise", "central_in_cloud": true, "cloud_facilities": 0,
-				"clone": "off", "backups": true, "tupaia": false,
-			}))
+			.json(&json!({ "bes_facilities": 21 }))
 			.await
 			.assert_status(StatusCode::BAD_REQUEST);
 	})
@@ -500,7 +548,7 @@ async fn plan_cost(server: &axum_test::TestServer, answers: Value, overrides: Va
 #[tokio::test(flavor = "multi_thread")]
 async fn plan_reads_its_answers() {
 	run_server(|server, _conn| async move {
-		// Unsized: no figure, and no lightest-band guess.
+		// Unsized: no figure, and no smallest-size guess.
 		let unsized_plan = plan_cost(&server, json!({}), json!({})).await;
 		assert!(unsized_plan["cost"].is_null());
 		assert!(
@@ -511,8 +559,9 @@ async fn plan_reads_its_answers() {
 		);
 
 		// Medium, everything else assumed: central and facilities are the
-		// ruleset's defaults (BES cloud central, client-hosted facilities),
-		// Tupaia and backups default on, and the clone is standard.
+		// ruleset's defaults (central hosted by BES, client-hosted facilities),
+		// Tupaia and backups default on, and the clone and demo/training
+		// follow the size.
 		let medium = plan_cost(
 			&server,
 			json!({ "catchment": "c2", "facilities": "f0" }),
@@ -521,13 +570,15 @@ async fn plan_reads_its_answers() {
 		.await;
 		assert_eq!(medium["size"], "Medium");
 		assert_eq!(medium["guess"]["count"], 0);
+		assert_eq!(medium["input"]["services"]["clone"], "standard");
+		assert_eq!(medium["input"]["services"]["demo_training"], true);
 		assert_cents(
 			"medium",
 			medium["cost"]["monthly_usd"].as_f64().unwrap(),
-			981.72,
+			960.04,
 		);
 
-		// Connected systems do not move the band for pricing, although the
+		// Connected systems do not move the size for pricing, although the
 		// ruleset's own size counts them.
 		let integrated = plan_cost(
 			&server,
@@ -537,18 +588,18 @@ async fn plan_reads_its_answers() {
 		.await;
 		assert_eq!(integrated["size"], "Tiny");
 
-		// All facility servers in BES cloud: 2-5 facilities guesses three.
-		let cloud = plan_cost(
+		// All facility servers hosted by BES: 2-5 facilities guesses three.
+		let bes = plan_cost(
 			&server,
 			json!({ "catchment": "c0", "facilities": "f1", "hosting_where": "allbes", "tupaia": "no" }),
 			json!({}),
 		)
 		.await;
-		assert_eq!(cloud["guess"]["count"], 3);
-		assert_eq!(cloud["input"]["cloud_facilities"], 3);
-		assert_eq!(cloud["input"]["tupaia"], false);
+		assert_eq!(bes["guess"]["count"], 3);
+		assert_eq!(bes["input"]["bes_facilities"], 3);
+		assert_eq!(bes["input"]["services"]["tupaia"], false);
 
-		// A mix of both is half the all-cloud guess: 6-20 facilities guesses ten.
+		// A mix of both is half the all-BES guess: 6-20 facilities guesses ten.
 		let mix = plan_cost(
 			&server,
 			json!({ "catchment": "c0", "facilities": "f2", "hosting_where": "mix", "tupaia": "no" }),
@@ -558,25 +609,25 @@ async fn plan_reads_its_answers() {
 		assert_eq!(mix["guess"]["count"], 5);
 		assert_eq!(mix["guess"]["total"], 10);
 
-		// A setting can put no more in BES cloud than there are facility servers.
+		// A setting can have BES host no more than there are facility servers.
 		let capped = plan_cost(
 			&server,
 			json!({ "catchment": "c0", "facilities": "f1", "hosting_where": "mix", "tupaia": "no" }),
-			json!({ "cloud_facilities": 15 }),
+			json!({ "bes_facilities": 15 }),
 		)
 		.await;
 		assert_eq!(capped["guess"]["total"], 3);
-		assert_eq!(capped["input"]["cloud_facilities"], 3);
+		assert_eq!(capped["input"]["bes_facilities"], 3);
 
 		// Overrides change the figure without touching the plan.
 		let overridden = plan_cost(
 			&server,
 			json!({ "catchment": "c0", "facilities": "f1", "hosting_where": "allbes", "tupaia": "no" }),
-			json!({ "cloud_facilities": 1, "clone": "off" }),
+			json!({ "bes_facilities": 1, "clone": "off" }),
 		)
 		.await;
 		assert_eq!(overridden["guess"]["count"], 3);
-		assert_eq!(overridden["input"]["cloud_facilities"], 1);
+		assert_eq!(overridden["input"]["bes_facilities"], 1);
 		assert_cents(
 			"override",
 			overridden["cost"]["monthly_usd"].as_f64().unwrap(),
@@ -590,100 +641,53 @@ async fn plan_reads_its_answers() {
 			json!({}),
 		)
 		.await;
-		assert_eq!(open["input"]["central_in_cloud"], false);
+		assert_eq!(open["input"]["central_bes"], false);
 		assert_eq!(open["open"][0]["id"], "tupaia_reporting");
 		assert_eq!(open["open"][0]["included"], false);
-		// Shown as the breakdown shows it: $86.93 for a Tiny to the nearest step.
-		assert_eq!(open["open"][0]["display_monthly"], 85.0);
+		// Shown as the breakdown shows it: $65.25 for a Tiny to the nearest step.
+		assert_eq!(open["open"][0]["display_monthly"], 65.0);
 
-		// Backups off drops only the backups share.
-		let no_backups = plan_cost(
+		// A Tiny plan has no clone or demo/training unless the pricer adds them.
+		let tiny = plan_cost(
 			&server,
 			json!({ "catchment": "c0", "facilities": "f0", "tupaia": "no", "backup_capability": "no" }),
 			json!({}),
 		)
 		.await;
-		assert_eq!(no_backups["input"]["backups"], false);
-		assert_eq!(no_backups["input"]["clone"], "standard");
-		assert_cents(
-			"no backups",
-			no_backups["cost"]["monthly_usd"].as_f64().unwrap(),
-			329.84,
-		);
+		assert_eq!(tiny["input"]["services"]["backups"], false);
+		assert_eq!(tiny["input"]["services"]["clone"], "off");
+		assert_eq!(tiny["input"]["services"]["demo_training"], false);
+		assert_cents("tiny", tiny["cost"]["monthly_usd"].as_f64().unwrap(), 110.15);
 
-		// Declining demo/training takes only its line off, and the setting is
-		// the pricer's own, not the plan's.
-		let declined = plan_cost(
+		// Backups off drops only the backups share: a clone set by the
+		// pricer stays.
+		let clone = plan_cost(
 			&server,
 			json!({ "catchment": "c0", "facilities": "f0", "tupaia": "no", "backup_capability": "no" }),
+			json!({ "clone": "standard" }),
+		)
+		.await;
+		assert_cents(
+			"no backups, clone",
+			clone["cost"]["monthly_usd"].as_f64().unwrap(),
+			194.12,
+		);
+
+		// Declining demo/training above Tiny takes only its line off, and the
+		// setting is the pricer's own, not the plan's.
+		let declined = plan_cost(
+			&server,
+			json!({ "catchment": "c1", "facilities": "f0", "tupaia": "no", "backup_capability": "no" }),
 			json!({ "demo_training": false }),
 		)
 		.await;
-		assert_eq!(declined["input"]["demo_training"], false);
+		assert_eq!(declined["size"], "Small");
+		assert_eq!(declined["input"]["services"]["demo_training"], false);
 		assert_cents(
 			"no demo",
 			declined["cost"]["monthly_usd"].as_f64().unwrap(),
 			194.12,
 		);
-	})
-	.await;
-}
-
-async fn size(server: &axum_test::TestServer, body: Value) -> Value {
-	server
-		.post("/api/pricing/size")
-		.add_header("x-pricing-path", PRICING_PATH.as_str())
-		.json(&body)
-		.await
-		.json()
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn estimator_derives_the_band_the_wizard_would() {
-	run_server(|server, _conn| async move {
-		// Nothing answered: no band to offer.
-		let none = size(&server, json!({})).await;
-		assert!(none["band"].is_null());
-		assert!(none["cloud_facilities"].is_null());
-
-		// The highest band reached across the sizing questions wins.
-		let got = size(
-			&server,
-			json!({ "answers": { "catchment": "c0", "facilities": "f2" } }),
-		)
-		.await;
-		assert_eq!(got["band"], "Medium");
-		assert_eq!(got["cloud_facilities"], 10);
-
-		// "I'm not sure" contributes nothing, and connected systems do not
-		// move the band.
-		let got = size(
-			&server,
-			json!({ "answers": { "catchment": "c1", "mobile": "m_unsure" } }),
-		)
-		.await;
-		assert_eq!(got["band"], "Small");
-		assert!(got["cloud_facilities"].is_null());
-
-		// Unknown ids are ignored.
-		let got = size(
-			&server,
-			json!({ "answers": { "catchment": "c3", "facilities": "nope", "region": "sydney" } }),
-		)
-		.await;
-		assert_eq!(got["band"], "Large");
-
-		// The model carries what the estimator asks, and a typical count per band.
-		let model: Value = server
-			.post("/api/pricing/model")
-			.add_header("x-pricing-path", PRICING_PATH.as_str())
-			.json(&json!({}))
-			.await
-			.json();
-		assert_eq!(model["estimator"]["sizing"].as_array().unwrap().len(), 3);
-		assert_eq!(model["facility_guess_by_band"], json!([1, 3, 10, 20]));
-		assert_eq!(model["mix_share"], 0.5);
-		assert_eq!(model["facility_slider_question"], "hosting_balance");
 	})
 	.await;
 }

@@ -164,7 +164,7 @@ function Loaded({ initial }: { initial: AppView }) {
 								<CostCaveat cost={plan.cost} />
 							</div>
 							<div className="cost-strip-controls">
-								<PlanCostControls settings={settings} onSettings={setSettings} />
+								<PlanCostControls plan={plan} settings={settings} onSettings={setSettings} />
 								{sliderShowing && (
 									<FacilityServersControl
 										label="Facility servers"

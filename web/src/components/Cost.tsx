@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { money } from "../edition";
 import type { CostBreakdown } from "../types";
@@ -9,11 +9,14 @@ export function CostSummary({
 	cost,
 	missing,
 	compact = false,
+	size,
 }: {
 	cost: CostBreakdown | null;
 	/// Why there is no figure yet, shown in its place.
 	missing?: string | null;
 	compact?: boolean;
+	/// The deployment's size, shown with the figure.
+	size?: ReactNode;
 }) {
 	const d = cost?.display;
 	const marginNote = d && d.margin > 0 ? ` incl. ${Math.round(d.margin * 100)}% margin` : "";
@@ -24,6 +27,7 @@ export function CostSummary({
 				<>
 					<span className="cost-v">{money(d.monthly, d.currency)}</span>
 					<span className="cost-annual">{money(d.annual, d.currency)} a year</span>
+					{size}
 					<ul className="cost-lines">
 						{cost.lines.map((l, i) =>
 							d.lines[i] > 0 ? (
@@ -192,5 +196,38 @@ export function Slider({
 				</div>
 			)}
 		</div>
+	);
+}
+
+/// A whole number, or nothing for unknown.
+export function Count({
+	value,
+	onChange,
+	label,
+	max,
+	placeholder = "Not known",
+}: {
+	value: number | null;
+	onChange: (v: number | null) => void;
+	label: string;
+	max?: number;
+	placeholder?: string;
+}) {
+	return (
+		<input
+			className="count-input"
+			type="number"
+			inputMode="numeric"
+			aria-label={label}
+			placeholder={placeholder}
+			min={0}
+			max={max}
+			step={1}
+			value={value ?? ""}
+			onChange={(e) => {
+				const n = e.target.value === "" ? Number.NaN : Math.floor(Number(e.target.value));
+				onChange(Number.isFinite(n) && n >= 0 ? Math.min(n, max ?? n) : null);
+			}}
+		/>
 	);
 }

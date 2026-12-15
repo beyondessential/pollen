@@ -1,58 +1,56 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
-import { CostCaveat, CostSummary, Segmented, Slider, YesNo } from "../components/Cost";
+import { Count, CostCaveat, CostSummary, Segmented, Slider, YesNo } from "../components/Cost";
 import { Chevron } from "../components/visuals";
 import { callPricing, useEdition } from "../edition";
 import type { CostBreakdown, CostInput, PricingModelView } from "../types";
 
-type FacilityMode = "cloud" | "client" | "mix";
+type FacilityMode = "bes" | "client" | "mix";
 
-/// The estimator's answers: option ids by sizing question.
-type Estimate = { answers: Record<string, string> };
-const NO_ESTIMATE: Estimate = { answers: {} };
+/// The inputs a size can be set by, as the result names them.
+const SIZE_INPUTS = [
+	["patients", "patients"],
+	["facility_servers", "facility servers"],
+	["mobile_users", "Tamanu Mobile users"],
+] as const;
 
-/// Price a handful of inputs directly (spec COST, The calculator).
+/// Price a deployment described directly (spec COST, The calculator). The
+/// server works out its size from the counts; the services follow the defaults
+/// for that size until they are set here.
 export default function Calculator({ model }: { model: PricingModelView }) {
 	const { pricingPath } = useEdition();
-	const [band, setBand] = useState(model.bands[0]?.name ?? "");
-	const [estimate, setEstimate] = useState<Estimate>(NO_ESTIMATE);
-	// Facility servers the deployment has, from the estimator's facilities
-	// answer. Without one, the band's typical number stands in.
-	const [estimated, setEstimated] = useState<number | null>(null);
-	const [centralInCloud, setCentralInCloud] = useState(true);
+	const [centralBes, setCentralBes] = useState(true);
 	const [facilityMode, setFacilityMode] = useState<FacilityMode>("client");
-	const [mixCount, setMixCount] = useState<number | null>(null);
+	// One count while the facility servers are all one kind, two for a mix.
+	const [facilities, setFacilities] = useState<number | null>(null);
+	const [mixBes, setMixBes] = useState<number | null>(null);
+	const [mixClient, setMixClient] = useState<number | null>(null);
+	const [mobileUsers, setMobileUsers] = useState<number | null>(null);
+	const [patients, setPatients] = useState<number | null>(null);
 	const [backups, setBackups] = useState(true);
-	const [smokeTesting, setSmokeTesting] = useState(true);
-	const [tupaia, setTupaia] = useState(true);
-	const [demoTraining, setDemoTraining] = useState(true);
-	const [estimating, setEstimating] = useState(false);
+	// Null follows the default for the size; a choice made here stays.
+	const [smokeTesting, setSmokeTesting] = useState<boolean | null>(null);
+	const [tupaia, setTupaia] = useState<boolean | null>(null);
+	const [demoTraining, setDemoTraining] = useState<boolean | null>(null);
 
 	const [cost, setCost] = useState<CostBreakdown | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
-	const bandIx = Math.max(
-		0,
-		model.bands.findIndex((b) => b.name === band),
-	);
-	// All the deployment's facility servers, wherever they run.
-	const totalFacilities = estimated ?? model.facility_guess_by_band[bandIx] ?? 0;
-	const mixDefault = Math.round(totalFacilities * model.mix_share);
-	const cloudFacilities =
-		facilityMode === "cloud"
-			? totalFacilities
-			: facilityMode === "mix"
-				? Math.min(mixCount ?? mixDefault, totalFacilities)
-				: 0;
+	const besFacilities =
+		facilityMode === "bes" ? (facilities ?? 0) : facilityMode === "mix" ? (mixBes ?? 0) : 0;
+	const clientFacilities =
+		facilityMode === "client" ? (facilities ?? 0) : facilityMode === "mix" ? (mixClient ?? 0) : 0;
 
 	useEffect(() => {
 		if (!pricingPath) return;
 		const controller = new AbortController();
 		const input: CostInput = {
-			band,
-			central_in_cloud: centralInCloud,
-			cloud_facilities: cloudFacilities,
-			clone: smokeTesting ? "standard" : "off",
+			patients: patients ?? 0,
+			mobile_users: mobileUsers ?? 0,
+			central: centralBes ? "bes" : "client",
+			bes_facilities: besFacilities,
+			client_facilities: clientFacilities,
+			clone: smokeTesting == null ? null : smokeTesting ? "standard" : "off",
 			clone_uptime: null,
 			backups,
 			tupaia,
@@ -73,43 +71,29 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 				setError(e instanceof Error ? e.message : String(e));
 			});
 		return () => controller.abort();
-	}, [pricingPath, band, centralInCloud, cloudFacilities, smokeTesting, backups, tupaia, demoTraining]);
+	}, [
+		pricingPath,
+		patients,
+		mobileUsers,
+		centralBes,
+		besFacilities,
+		clientFacilities,
+		smokeTesting,
+		backups,
+		tupaia,
+		demoTraining,
+	]);
 
-	// The band comes from the server, which applies the wizard's own derivation.
-	// Only the latest reply counts, and choosing a band directly outranks any
-	// reply still on its way.
-	const latest = useRef(0);
-	function estimateSize(next: Estimate) {
-		setEstimate(next);
-		if (!pricingPath) return;
-		const mine = ++latest.current;
-		callPricing(pricingPath, "size", next)
-			.then((r) => {
-				if (mine !== latest.current) return;
-				// A band the pricing table lacks is not taken up, nor is the
-				// facility count that came with it.
-				if (r.band && !model.bands.some((b) => b.name === r.band)) return;
-				setEstimated(r.cloud_facilities);
-				setMixCount(null);
-				if (r.band) setBand(r.band);
-			})
-			.catch(() => {});
+	// A mix starts from the count already given, on the side it was given for.
+	function chooseFacilityMode(mode: FacilityMode) {
+		if (mode === "mix" && facilityMode !== "mix" && mixBes == null && mixClient == null) {
+			if (facilityMode === "bes") setMixBes(facilities);
+			else setMixClient(facilities);
+		}
+		setFacilityMode(mode);
 	}
 
-	// Choosing a band directly replaces whatever was estimated.
-	function chooseBand(name: string) {
-		latest.current++;
-		setBand(name);
-		setEstimate(NO_ESTIMATE);
-		setEstimated(null);
-		setMixCount(null);
-	}
-
-	const source = estimated != null ? "from the estimate" : `typical for ${band}`;
-	const facilityHint =
-		facilityMode === "client"
-			? null
-			: `${totalFacilities} facility server${totalFacilities === 1 ? "" : "s"}, ${source}.`;
+	const services = cost?.services;
 
 	return (
 		<div className="calc">
@@ -117,41 +101,15 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 			<main className="calc-main">
 				<div className="card">
 					<h3 className="qtitle">Deployment</h3>
-					<Field label="Size">
-						<div className="calc-stack">
-							<Segmented
-								label="Size"
-								options={model.bands.map((b) => ({ id: b.name, label: b.name }))}
-								value={band}
-								onChange={chooseBand}
-							/>
-							<button
-								type="button"
-								className={`calc-disclose${estimating ? " on" : ""}`}
-								aria-expanded={estimating}
-								onClick={() => setEstimating(!estimating)}
-							>
-								<Chevron size={14} />
-								<span>Estimate size</span>
-							</button>
-						</div>
-					</Field>
-					{estimating && (
-						<Estimator
-							model={model}
-							estimate={estimate}
-							onChange={estimateSize}
-						/>
-					)}
 					<Field label="Central server">
 						<Segmented
 							label="Central server"
 							options={[
-								{ id: "cloud", label: "BES cloud" },
+								{ id: "bes", label: "Hosted by BES" },
 								{ id: "client", label: "Client hosted" },
 							]}
-							value={centralInCloud ? "cloud" : "client"}
-							onChange={(v) => setCentralInCloud(v === "cloud")}
+							value={centralBes ? "bes" : "client"}
+							onChange={(v) => setCentralBes(v === "bes")}
 						/>
 					</Field>
 					<Field label="Facility servers">
@@ -159,27 +117,65 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 							<Segmented
 								label="Facility servers"
 								options={[
-									{ id: "cloud" as const, label: "BES cloud" },
-									{ id: "client" as const, label: "Client hosted" },
+									{ id: "bes" as const, label: "BES" },
+									{ id: "client" as const, label: "Client" },
 									{ id: "mix" as const, label: "A mix" },
 								]}
 								value={facilityMode}
-								onChange={setFacilityMode}
+								onChange={chooseFacilityMode}
 							/>
-							{facilityMode === "mix" && (
-								<Slider
-									label="Facility servers in BES cloud"
-									value={cloudFacilities}
-									min={0}
-									max={totalFacilities}
-									onChange={setMixCount}
-									startLabel="Client hosted"
-									endLabel="BES cloud"
-									format={(n) => `${n} of ${totalFacilities} in BES cloud`}
+							{facilityMode === "mix" ? (
+								<div className="calc-counts">
+									<label className="calc-count">
+										<span>BES</span>
+										<Count
+											label="BES-hosted facility servers"
+											value={mixBes}
+											onChange={setMixBes}
+											max={model.max_bes_facilities}
+											placeholder="0"
+										/>
+									</label>
+									<label className="calc-count">
+										<span>Client</span>
+										<Count
+											label="Client-hosted facility servers"
+											value={mixClient}
+											onChange={setMixClient}
+											placeholder="0"
+										/>
+									</label>
+								</div>
+							) : (
+								<Count
+									label={
+										facilityMode === "bes"
+											? "BES-hosted facility servers"
+											: "Client-hosted facility servers"
+									}
+									value={facilities}
+									onChange={setFacilities}
+									max={facilityMode === "bes" ? model.max_bes_facilities : undefined}
+									placeholder="0"
 								/>
 							)}
-							{facilityHint && <p className="cost-hint">{facilityHint}</p>}
 						</div>
+					</Field>
+					<Field label="Tamanu Mobile users">
+						<div className="calc-stack calc-stack-tight">
+							<Count
+								label="Tamanu Mobile users"
+								value={mobileUsers}
+								onChange={setMobileUsers}
+								placeholder="0"
+							/>
+							<p className="cost-hint">
+								Tamanu Mobile only. Staff using the desktop app on a tablet don't count.
+							</p>
+						</div>
+					</Field>
+					<Field label="Patients with encounters">
+						<PatientsInput model={model} value={patients} onChange={setPatients} />
 					</Field>
 				</div>
 
@@ -191,26 +187,30 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 					<Field label="Upgrade smoke testing on a clone">
 						<YesNo
 							label="Upgrade smoke testing on a clone"
-							value={smokeTesting}
+							value={smokeTesting ?? (services != null && services.clone !== "off")}
 							onChange={setSmokeTesting}
 						/>
 					</Field>
 					<Field label="Demo/training environment">
 						<YesNo
 							label="Demo/training environment"
-							value={demoTraining}
+							value={demoTraining ?? services?.demo_training ?? false}
 							onChange={setDemoTraining}
 						/>
 					</Field>
 					<Field label="Tupaia reporting">
-						<YesNo label="Tupaia reporting" value={tupaia} onChange={setTupaia} />
+						<YesNo
+							label="Tupaia reporting"
+							value={tupaia ?? services?.tupaia ?? false}
+							onChange={setTupaia}
+						/>
 					</Field>
 				</div>
 			</main>
 
 			<aside className="calc-result">
 				<div className="card">
-					<CostSummary cost={cost} missing={error} />
+					<CostSummary cost={cost} missing={error} size={cost && <SizeNote cost={cost} model={model} />} />
 					<CostCaveat cost={cost} />
 				</div>
 			</aside>
@@ -218,47 +218,86 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 	);
 }
 
-/// The sizing questions, each a row of choices like the wizard's. Choosing the
-/// selected option again clears it, which is how a question goes back to "not
-/// sure".
-function Estimator({
+/// The deployment's size, and which inputs set it. At the smallest size no
+/// input has set anything.
+function SizeNote({ cost, model }: { cost: CostBreakdown; model: PricingModelView }) {
+	const by = cost.size_by;
+	const setBy =
+		by && cost.size !== model.bands[0]?.name
+			? SIZE_INPUTS.filter(([k]) => by[k] === cost.size).map(([, label]) => label)
+			: [];
+	return (
+		<span className="cost-size">
+			Deployment size: <strong>{cost.size}</strong>
+			{setBy.length > 0 && <span className="cost-size-by">Set by {list(setBy)}</span>}
+		</span>
+	);
+}
+
+/// "a", "a and b", "a, b and c".
+function list(items: string[]): string {
+	return items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : (items[0] ?? "");
+}
+
+/// The patient count, with an estimate from the population served for when
+/// there is no history to count from.
+function PatientsInput({
 	model,
-	estimate,
+	value,
 	onChange,
 }: {
 	model: PricingModelView;
-	estimate: Estimate;
-	onChange: (e: Estimate) => void;
+	value: number | null;
+	onChange: (v: number | null) => void;
 }) {
-	const { sizing } = model.estimator;
+	const [estimating, setEstimating] = useState(false);
+	const [population, setPopulation] = useState<number | null>(null);
+	const [share, setShare] = useState(Math.round(model.patient_share * 100));
+
+	function estimate(pop: number | null, pct: number) {
+		setPopulation(pop);
+		setShare(pct);
+		if (pop != null) onChange(Math.round((pop * pct) / 100));
+	}
+
 	return (
-		<div className="estimator">
-			{sizing.map((q) => {
-				const chosen = estimate.answers[q.id];
-				return (
-					<div key={q.id} className="est-q" role="group" aria-label={q.label}>
-						<span className="est-label">{q.label}</span>
-						<div className="bandrow est-row">
-							{q.options.map((o) => (
-									<button
-										type="button"
-										key={o.id}
-										aria-pressed={chosen === o.id}
-										className={`band${chosen === o.id ? " on" : ""}`}
-										onClick={() => {
-											const answers = { ...estimate.answers };
-											if (chosen === o.id) delete answers[q.id];
-											else answers[q.id] = o.id;
-											onChange({ ...estimate, answers });
-										}}
-									>
-										{o.label}
-									</button>
-								))}
-						</div>
+		<div className="calc-stack calc-stack-tight">
+			<Count label="Patients with encounters" value={value} onChange={onChange} placeholder="0" />
+			<p className="cost-hint">Patients seen at least once. Not everyone registered.</p>
+			<button
+				type="button"
+				className={`calc-disclose${estimating ? " on" : ""}`}
+				aria-expanded={estimating}
+				onClick={() => setEstimating(!estimating)}
+			>
+				<Chevron size={14} />
+				<span>Estimate from population</span>
+			</button>
+			{estimating && (
+				<div className="estimator">
+					<label className="est-q">
+						<span className="est-label">Population served</span>
+						<Count
+							label="Population served"
+							value={population}
+							onChange={(p) => estimate(p, share)}
+							placeholder="0"
+						/>
+					</label>
+					<div className="est-q">
+						<span className="est-label">Likely to be seen in Tamanu</span>
+						<Slider
+							label="Share likely to be seen in Tamanu"
+							value={share}
+							min={0}
+							max={100}
+							step={5}
+							onChange={(pct) => estimate(population, pct)}
+							format={(pct) => `${pct}%`}
+						/>
 					</div>
-				);
-			})}
+				</div>
+			)}
 		</div>
 	);
 }

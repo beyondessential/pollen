@@ -26,7 +26,8 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 	const [hosting, setHosting] = useState<Hosting>("client");
 	// Every facility server, whoever hosts it. Stays as entered when the hosting changes.
 	const [facilities, setFacilities] = useState<number | null>(null);
-	// How many of them are hosted by BES, for a mix.
+	// How many of them are hosted by BES in a mix, once the slider has been
+	// moved. Until then a mix is an even split.
 	const [mixBes, setMixBes] = useState<number | null>(null);
 	const [mobileUsers, setMobileUsers] = useState<number | null>(null);
 	const [patients, setPatients] = useState<number | null>(null);
@@ -43,7 +44,8 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 	const [services, setServices] = useState<CostBreakdown["services"] | null>(null);
 
 	const total = facilities ?? 0;
-	const besFacilities = hosting === "bes" ? total : hosting === "mix" ? Math.min(mixBes ?? 0, total) : 0;
+	const besFacilities =
+		hosting === "bes" ? total : hosting === "mix" ? Math.min(mixBes ?? Math.round(total / 2), total) : 0;
 	const clientFacilities = total - besFacilities;
 
 	useEffect(() => {
@@ -111,10 +113,10 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 					<Field label="Facility servers">
 						<Count label="Facility servers" value={facilities} onChange={setFacilities} placeholder="0" />
 					</Field>
-					<div className="calc-subs">
-						<Field label="Hosted by">
+					<Field label="Facility hosting">
+						<div className="calc-stack">
 							<Segmented
-								label="Facility servers hosted by"
+								label="Facility hosting"
 								options={[
 									{ id: "bes" as const, label: "BES" },
 									{ id: "client" as const, label: "Client" },
@@ -123,22 +125,20 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 								value={hosting}
 								onChange={setHosting}
 							/>
-						</Field>
-						{hosting === "mix" && (
-							<Field label="Hosted by BES">
-								<div className="calc-inline">
-									<Count
-										label="Facility servers hosted by BES"
-										value={mixBes == null ? null : Math.min(mixBes, total)}
-										onChange={setMixBes}
-										max={total}
-										placeholder="0"
-									/>
-									<span className="calc-derived">{clientFacilities.toLocaleString("en-NZ")} client hosted</span>
-								</div>
-							</Field>
-						)}
-					</div>
+							{hosting === "mix" && (
+								<Slider
+									label="Facility servers hosted by BES"
+									value={besFacilities}
+									min={0}
+									max={total}
+									onChange={setMixBes}
+									startLabel="Client hosted"
+									endLabel="Hosted by BES"
+									format={(n) => `${n} of ${total} hosted by BES`}
+								/>
+							)}
+						</div>
+					</Field>
 					<Field label="Tamanu Mobile users">
 						<div className="calc-stack calc-stack-tight">
 							<Count
@@ -227,8 +227,8 @@ function list(items: string[]): string {
 }
 
 /// The patient count, with an estimate from the population served for when
-/// there is no history to count from. The estimate's inputs are rows of the
-/// card's own grid, grouped under the count they fill in.
+/// there is no history to count from. The estimate's inputs are further rows on
+/// the card's own grid, so this renders fields rather than a box.
 function PatientsFields({
 	model,
 	value,
@@ -266,8 +266,8 @@ function PatientsFields({
 				</div>
 			</Field>
 			{estimating && (
-				<div className="calc-subs">
-					<Field label="Population served">
+				<>
+					<Field label="Population served" sub>
 						<Count
 							label="Population served"
 							value={population}
@@ -275,7 +275,7 @@ function PatientsFields({
 							placeholder="0"
 						/>
 					</Field>
-					<Field label="Likely seen in Tamanu" top>
+					<Field label="Likely seen in Tamanu" sub top>
 						<Slider
 							label="Share likely to be seen in Tamanu"
 							fromStart
@@ -287,18 +287,27 @@ function PatientsFields({
 							format={(pct) => `${pct}%`}
 						/>
 					</Field>
-				</div>
+				</>
 			)}
 		</>
 	);
 }
 
-/// A labelled row of the card's grid. Rows that belong to the field above them
-/// sit together in a `calc-subs` group. `top` lines a row's label up with the
-/// top of its control.
-function Field({ label, top, children }: { label: string; top?: boolean; children: ReactNode }) {
+/// A labelled row of the card's grid. `sub` marks a row that belongs to the
+/// field above it, and `top` lines its label up with the top of its control.
+function Field({
+	label,
+	sub,
+	top,
+	children,
+}: {
+	label: string;
+	sub?: boolean;
+	top?: boolean;
+	children: ReactNode;
+}) {
 	return (
-		<div className={`calc-field${top ? " calc-top" : ""}`}>
+		<div className={`calc-field${sub ? " calc-sub" : ""}${top ? " calc-top" : ""}`}>
 			<span className="calc-label">{label}</span>
 			{children}
 		</div>

@@ -81,25 +81,29 @@ test("the calculator sizes a deployment from its facility servers and mobile use
 
 	// Facility servers hosted by BES are priced and size the deployment.
 	await count("Facility servers").fill("3");
-	await group("Facility servers hosted by").getByRole("radio", { name: "BES", exact: true }).click();
+	await group("Facility hosting").getByRole("radio", { name: "BES", exact: true }).click();
 	await expect(size).toHaveText("Deployment size: SmallSet by facility servers");
 	await expect(lines).toContainText("3 × t4g.medium");
 
-	// A mix keeps the total, with a share of it hosted by BES.
-	await group("Facility servers hosted by").getByRole("radio", { name: "A mix" }).click();
+	// A mix keeps the total and starts at an even split, which its slider moves.
+	const slider = page.getByRole("slider", { name: "Facility servers hosted by BES" });
+	const split = page.locator(".calc-main .slider-v");
+	await expect(slider).toHaveCount(0);
+	await group("Facility hosting").getByRole("radio", { name: "A mix" }).click();
 	await expect(count("Facility servers")).toHaveValue("3");
-	await expect(page.getByText("3 client hosted")).toBeVisible();
-	await count("Facility servers hosted by BES").fill("2");
-	await expect(page.getByText("1 client hosted")).toBeVisible();
+	await expect(split).toHaveText("2 of 3 hosted by BES");
 	await expect(lines).toContainText("2 × t4g.medium");
+	await slider.fill("1");
+	await expect(split).toHaveText("1 of 3 hosted by BES");
+	await expect(lines).not.toContainText("2 × t4g.medium");
 
-	// The total sizes it whoever hosts the servers.
+	// The total sizes it whoever hosts the servers, and the split stays as set.
 	await count("Facility servers").fill("7");
 	await expect(size).toHaveText("Deployment size: MediumSet by facility servers");
-	await expect(page.getByText("5 client hosted")).toBeVisible();
+	await expect(split).toHaveText("1 of 7 hosted by BES");
 
 	// Client hosted prices none, though they still count.
-	await group("Facility servers hosted by").getByRole("radio", { name: "Client", exact: true }).click();
+	await group("Facility hosting").getByRole("radio", { name: "Client", exact: true }).click();
 	await expect(lines).not.toContainText("BES-hosted facility servers");
 	await expect(size).toContainText("Medium");
 
@@ -114,7 +118,7 @@ test("the calculator sizes a deployment from its facility servers and mobile use
 	// place of a figure, and the service controls keep reading as they did.
 	await count("Facility servers").fill("25");
 	await expect(group("Tupaia reporting").getByRole("radio", { name: "Yes" })).toBeChecked();
-	await group("Facility servers hosted by").getByRole("radio", { name: "BES", exact: true }).click();
+	await group("Facility hosting").getByRole("radio", { name: "BES", exact: true }).click();
 	await expect(page.locator(".calc-result")).toContainText(
 		"At most 20 BES-hosted facility servers can be priced.",
 	);
@@ -122,17 +126,16 @@ test("the calculator sizes a deployment from its facility servers and mobile use
 	await expect(group("Tupaia reporting").getByRole("radio", { name: "Yes" })).toBeChecked();
 
 	// A mix says the same past the limit, never pricing fewer than were entered,
-	// and prices again within it. BES cannot host more than there are.
-	await group("Facility servers hosted by").getByRole("radio", { name: "A mix" }).click();
-	await count("Facility servers hosted by BES").fill("21");
-	await expect(page.getByText("4 client hosted")).toBeVisible();
+	// and prices again within it. Its slider ends at the count.
+	await group("Facility hosting").getByRole("radio", { name: "A mix" }).click();
+	await expect(slider).toHaveAttribute("max", "25");
+	await slider.fill("21");
+	await expect(split).toHaveText("21 of 25 hosted by BES");
 	await expect(page.locator(".calc-result")).toContainText(
 		"At most 20 BES-hosted facility servers can be priced.",
 	);
-	await count("Facility servers hosted by BES").fill("20");
+	await slider.fill("20");
 	await expect(lines).toContainText("20 × t4g.medium");
-	await count("Facility servers hosted by BES").fill("30");
-	await expect(count("Facility servers hosted by BES")).toHaveValue("25");
 });
 
 test("the calculator estimates patients from the population served", async ({ page }) => {

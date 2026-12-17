@@ -125,7 +125,8 @@ The calculator prices a deployment described directly, for costing a proposal.
 Its controls are:
 
 - whether the central server is hosted by BES or client hosted;
-- how many facility servers there are, and who hosts them: BES, the client, or a mix, with how many of them BES hosts for a mix;
+- how many facility servers there are;
+- the facility hosting: BES, the client, or a mix, with a slider for a mix that splits the facility servers between client hosted and hosted by BES;
 - how many people use Tamanu Mobile;
 - how many patients have been seen in Tamanu, with an estimate from the population served;
 - whether BES takes backups, on by default;
@@ -142,8 +143,8 @@ The result shows the deployment's size beside the figure and, above the smallest
 - [ ] A count left empty counts as none.
 - [ ] The count of facility servers is always asked for, and stays as entered whichever hosting is chosen.
 - [ ] Choosing the facility servers as hosted by BES prices one facility server for each counted; choosing client hosted prices none, though they still count towards the size.
-- [ ] Choosing a mix asks how many of the facility servers BES hosts, shows how many that leaves with the client, and prices the ones BES hosts.
-- [ ] BES cannot host more facility servers than there are.
+- [ ] Choosing a mix shows a slider from none of the facility servers hosted by BES to all of them, says how many of the count are hosted by BES, and prices those.
+- [ ] A mix starts at an even split, and a split that has been set stays as the count changes, held to the count.
 - [ ] The Tamanu Mobile users control says that desktop users on a tablet are not counted.
 - [ ] The patients control says that it counts patients with at least one encounter, not everyone registered.
 - [ ] The patient estimate sets the patient count to the population served times the share, rounded, and the share's starting value is the configured one.

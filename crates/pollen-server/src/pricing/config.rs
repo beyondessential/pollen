@@ -21,27 +21,47 @@ pub struct PricingConfig {
 	/// The path segment the internal edition lives under.
 	pub access_path: String,
 	pub hours_per_month: f64,
-	/// Size band to server to storage, in the order the calculator offers them.
+	/// Size to server to storage, smallest first.
 	pub bands: Vec<ServerBox>,
-	/// How sure the bands' estimated database sizes are.
+	/// How sure the sizes' estimated database sizes are.
 	pub db_size_by_band: Tagged,
-	/// A facility server in BES cloud, whatever the deployment's size.
+	/// How a deployment's size is worked out from its inputs.
+	pub size_rules: SizeRules,
+	/// The share of the population served the patient estimate starts at.
+	pub patient_estimate: Param,
+	/// A facility server BES hosts, whatever the deployment's size.
 	pub facility: ServerBox,
 	pub params: Params,
 	pub display: Display,
-	pub max_cloud_facilities: u32,
-	pub estimator: Estimator,
+	/// The most BES-hosted facility servers the model prices.
+	pub max_bes_facilities: u32,
 	pub wizard: WizardMapping,
 }
 
-/// The calculator's size estimator: which ruleset questions it asks.
+/// The cut-offs that size a deployment (spec COST, Deployment size). Each list
+/// is the upper bound of every size but the largest, in the order of the sizes.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Estimator {
-	/// The sizing questions, in the order they are asked.
-	pub sizing: Vec<String>,
-	/// The sizing question whose answer also gives the facility server count.
-	pub facilities: String,
+pub struct SizeRules {
+	pub patients: Vec<u64>,
+	pub facility_servers: Vec<u64>,
+	pub mobile_users: Vec<u64>,
+	/// The clone, demo/training and Tupaia reporting default on above this
+	/// size and off at it.
+	pub services_default_on_above: String,
+	pub confidence: Confidence,
+	pub basis: String,
+}
+
+impl SizeRules {
+	/// The index of the size a count falls in: the first whose upper bound it
+	/// does not pass, or the largest.
+	pub fn band_for(bounds: &[u64], value: u64) -> usize {
+		bounds
+			.iter()
+			.position(|&b| value <= b)
+			.unwrap_or(bounds.len())
+	}
 }
 
 /// One server: its instance, hourly rate, storage, and how many copies of that
@@ -130,20 +150,21 @@ pub struct Display {
 pub struct WizardMapping {
 	/// Questions whose answers do not count towards the size band for pricing.
 	pub band_ignores: Vec<String>,
-	pub central_in_cloud: Condition,
+	/// Whether the central server is hosted by BES.
+	pub central_bes: Condition,
 	pub backups: Toggle,
 	pub tupaia: Toggle,
 	pub facility_count: Lookup,
-	pub cloud_share: CloudShare,
-	/// The question the cloud facility slider takes the place of.
+	pub bes_share: BesShare,
+	/// The question the BES-hosted facility slider takes the place of.
 	pub slider_in_place_of: String,
 	pub notes: Vec<Note>,
 }
 
-/// What share of the facility servers are in BES cloud, read from where they run.
+/// What share of the facility servers BES hosts, read from where they run.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct CloudShare {
+pub struct BesShare {
 	pub all: Condition,
 	pub mix: Condition,
 	pub mix_share: f64,
@@ -151,7 +172,7 @@ pub struct CloudShare {
 	pub basis: String,
 }
 
-impl CloudShare {
+impl BesShare {
 	pub fn pick(&self, answers: &crate::ruleset::Answers) -> f64 {
 		if self.all.eval(answers) {
 			1.0
@@ -211,9 +232,14 @@ impl PricingConfig {
 		Ok(config)
 	}
 
-	/// The server for a size band, matched by the name the ruleset derives.
+	/// The server for a size, matched by the name the ruleset derives.
 	pub fn band(&self, name: &str) -> Option<&ServerBox> {
 		self.bands.iter().find(|b| b.name == name)
+	}
+
+	/// Where a size sits among the sizes, smallest first.
+	pub fn band_index(&self, name: &str) -> Option<usize> {
+		self.bands.iter().position(|b| b.name == name)
 	}
 
 	fn validate(&self) -> Result<()> {
@@ -236,6 +262,32 @@ impl PricingConfig {
 		}
 		if self.bands.is_empty() {
 			return Err(AppError::custom("no size bands are priced"));
+		}
+		// Every size but the largest needs an upper bound in each rule, rising.
+		let r = &self.size_rules;
+		for (id, bounds) in [
+			("patients", &r.patients),
+			("facility_servers", &r.facility_servers),
+			("mobile_users", &r.mobile_users),
+		] {
+			if bounds.len() + 1 != self.bands.len() {
+				return Err(AppError::custom(format!(
+					"size_rules.{id} needs one upper bound for each size but the largest"
+				)));
+			}
+			if bounds.windows(2).any(|w| w[0] >= w[1]) {
+				return Err(AppError::custom(format!(
+					"size_rules.{id} must rise from size to size"
+				)));
+			}
+		}
+		if self.band(&r.services_default_on_above).is_none() {
+			return Err(AppError::custom(
+				"size_rules.services_default_on_above names no size",
+			));
+		}
+		if !(0.0..=1.0).contains(&self.patient_estimate.value) {
+			return Err(AppError::custom("patient_estimate must be between 0 and 1"));
 		}
 		// Divisors must be positive, or a rate becomes infinite.
 		for (id, p) in [
@@ -262,7 +314,7 @@ impl PricingConfig {
 				"margin and exchange rate must be positive",
 			));
 		}
-		let mix = self.wizard.cloud_share.mix_share;
+		let mix = self.wizard.bes_share.mix_share;
 		if !(0.0..=1.0).contains(&mix) {
 			return Err(AppError::custom("mix_share must be between 0 and 1"));
 		}

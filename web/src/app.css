@@ -240,10 +240,19 @@ body {
 	grid-auto-columns: 1fr;
 	gap: 7px;
 }
+/* A two-option row whose options are each a third of the column, so they sit over a three-option row's. */
+.bandrow-thirds {
+	grid-auto-columns: calc((100% - 14px) / 3);
+	justify-content: start;
+}
 @media (max-width: 560px) {
 	.bandrow {
 		grid-auto-flow: row;
 		grid-template-columns: repeat(2, 1fr);
+	}
+	.bandrow.bandrow-thirds {
+		grid-auto-flow: column;
+		grid-template-columns: repeat(2, calc((100% - 7px) / 2));
 	}
 }
 .band {
@@ -1019,10 +1028,15 @@ body {
 	font-size: 11.5px;
 	color: var(--ink-faint);
 	margin-top: 1px;
+	text-wrap: balance;
 }
 .cost-line-v {
 	font-variant-numeric: tabular-nums;
 	color: var(--ink-soft);
+	white-space: nowrap;
+}
+/* The model version never breaks across lines. */
+.cost-caveat-model {
 	white-space: nowrap;
 }
 .cost-caveat {
@@ -1163,6 +1177,12 @@ body {
 	background: linear-gradient(#c4d0d6, #c4d0d6) center / 2px 12px no-repeat;
 	cursor: pointer;
 }
+/* A share of a whole: the fill runs from the start to the thumb, with no
+   middle to measure from. */
+.slider-from-start input[type="range"] {
+	--fill: linear-gradient(90deg, var(--navy) var(--t), var(--line) var(--t));
+	background: none;
+}
 .slider input[type="range"]::-webkit-slider-runnable-track {
 	height: 6px;
 	border-radius: 3px;
@@ -1210,6 +1230,13 @@ body {
 }
 .slider-ends span:last-child {
 	color: var(--sky-deep);
+}
+/* A plain track: no fill, so the ends have no side's colour to take. */
+.slider-plain input[type="range"] {
+	--fill: var(--line);
+}
+.slider-plain .slider-ends span {
+	color: var(--ink-soft);
 }
 
 /* The calculator. */
@@ -1272,41 +1299,48 @@ body {
 .calc-disclose.on svg {
 	transform: rotate(180deg);
 }
+.calc-stack-tight {
+	gap: 6px;
+}
+.calc-stack .count-input {
+	align-self: flex-start;
+}
+/* A count takes a third of the control column, as the segmented options do. */
+.calc-field .count-input {
+	width: calc((100% - 14px) / 3);
+	min-width: 96px;
+}
+/* A row that belongs to the field above it. */
+.calc-field.calc-sub {
+	margin-top: 8px;
+}
+/* A row whose label lines up with the top of its control. */
+.calc-field.calc-top {
+	align-items: start;
+}
+.cost-size {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin-top: 12px;
+	font-size: 13px;
+	color: var(--ink-soft);
+}
+.cost-size strong {
+	color: var(--ink);
+	font-weight: 600;
+}
+.cost-size-by {
+	font-size: 12px;
+	color: var(--ink-faint);
+	text-wrap: balance;
+}
 .calc-result {
 	position: sticky;
 	top: 87px;
 }
 .calc-result .card {
 	margin-bottom: 0;
-}
-
-/* The size estimator, a panel nested in the Deployment card. */
-.estimator {
-	display: flex;
-	flex-direction: column;
-	gap: 20px;
-	margin-top: 16px;
-	padding: 18px 20px;
-	background: var(--paper);
-	border: 1px solid var(--line);
-	border-radius: 10px;
-}
-.est-q {
-	display: flex;
-	flex-direction: column;
-}
-.est-label {
-	font-size: 13px;
-	color: var(--ink);
-	line-height: 1.4;
-}
-.est-hint {
-	font-size: 12px;
-	color: var(--ink-faint);
-	margin-top: 2px;
-}
-.est-q .bandrow {
-	margin-top: 9px;
 }
 
 @media (max-width: 860px) {
@@ -1346,9 +1380,6 @@ body {
 	}
 	.topbar-new {
 		padding: 7px 10px;
-	}
-	.estimator {
-		padding: 16px 14px;
 	}
 }
 /* In the priced wizard the rail carries the cost, so it stays on narrow
@@ -1400,9 +1431,10 @@ body {
 .calc-field:has(.mig-checks) .calc-label {
 	padding-top: 9px;
 }
-.mig-count {
+.count-input {
 	width: 130px;
-	padding: 10px 11px;
+	height: 39px;
+	padding: 0 11px;
 	border: 1px solid var(--line);
 	border-radius: 10px;
 	background: var(--surface);
@@ -1410,11 +1442,19 @@ body {
 	font-size: 13px;
 	color: var(--ink);
 	font-variant-numeric: tabular-nums;
+	/* No spinner; the same height as the segmented buttons. */
+	appearance: textfield;
+	-moz-appearance: textfield;
 }
-.mig-count::placeholder {
+.count-input::-webkit-outer-spin-button,
+.count-input::-webkit-inner-spin-button {
+	-webkit-appearance: none;
+	margin: 0;
+}
+.count-input::placeholder {
 	color: var(--ink-faint);
 }
-.mig-count:focus-visible {
+.count-input:focus-visible {
 	outline: 2px solid var(--sky);
 	outline-offset: 1px;
 	border-color: var(--sky);

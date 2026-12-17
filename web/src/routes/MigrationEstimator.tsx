@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 
-import { Segmented } from "../components/Cost";
+import { Count, Segmented } from "../components/Cost";
 import { callMigration, useEdition } from "../edition";
 import type {
 	MigrationArea,
@@ -991,39 +991,6 @@ function Choice<T extends string>({
 				</button>
 			))}
 		</div>
-	);
-}
-
-/// A whole number, or nothing for unknown.
-function Count({
-	value,
-	onChange,
-	label,
-	max,
-	placeholder = "Not known",
-}: {
-	value: number | null;
-	onChange: (v: number | null) => void;
-	label: string;
-	max: number;
-	placeholder?: string;
-}) {
-	return (
-		<input
-			className="mig-count"
-			type="number"
-			inputMode="numeric"
-			aria-label={label}
-			placeholder={placeholder}
-			min={0}
-			max={max}
-			step={1}
-			value={value ?? ""}
-			onChange={(e) => {
-				const n = e.target.value === "" ? Number.NaN : Math.floor(Number(e.target.value));
-				onChange(Number.isFinite(n) && n >= 0 ? Math.min(n, max) : null);
-			}}
-		/>
 	);
 }
 

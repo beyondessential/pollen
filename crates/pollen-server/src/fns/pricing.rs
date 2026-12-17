@@ -14,8 +14,7 @@ use super::applications::load_ruleset;
 use crate::db::Application;
 use crate::error::{AppError, Result};
 use crate::pricing::{
-	CostBreakdown, CostInput, EstimatorView, PlanCost, PlanOverrides, ServerBox, SizeArgs,
-	SizeEstimate, price_plan,
+	Confidence, CostBreakdown, CostInput, PlanCost, PlanOverrides, ServerBox, price_plan,
 };
 use crate::ruleset::Answers;
 use crate::state::AppState;
@@ -53,16 +52,14 @@ pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PricingModelView {
 	pub model: String,
+	/// The sizes, smallest first.
 	pub bands: Vec<ServerBox>,
-	pub max_cloud_facilities: u32,
-	/// The sizing questions the calculator's estimator asks.
-	pub estimator: EstimatorView,
-	/// For each band, in order, the facility servers if they all run in BES
-	/// cloud.
-	pub facility_guess_by_band: Vec<u32>,
-	/// The share of the facility servers in BES cloud for a mix of both.
-	pub mix_share: f64,
-	/// The wizard question the cloud facility slider takes the place of.
+	/// The most BES-hosted facility servers the model prices.
+	pub max_bes_facilities: u32,
+	/// The share of the population served the patient estimate starts at.
+	pub patient_share: f64,
+	pub patient_share_confidence: Confidence,
+	/// The wizard question the BES-hosted facility slider takes the place of.
 	pub facility_slider_question: String,
 }
 
@@ -81,20 +78,18 @@ pub async fn model(
 	Json(_args): Json<ModelArgs>,
 ) -> Result<Json<PricingModelView>> {
 	let c = &state.pricing;
-	let ruleset = state.default_ruleset.load_full();
-	let ruleset = &ruleset.ruleset;
 	Ok(Json(PricingModelView {
 		model: c.model.clone(),
 		bands: c.bands.clone(),
-		max_cloud_facilities: c.max_cloud_facilities,
-		estimator: c.estimator_view(ruleset),
-		facility_guess_by_band: c.band_facility_guesses(ruleset),
-		mix_share: c.wizard.cloud_share.mix_share,
+		max_bes_facilities: c.max_bes_facilities,
+		patient_share: c.patient_estimate.value,
+		patient_share_confidence: c.patient_estimate.confidence,
 		facility_slider_question: c.wizard.slider_in_place_of.clone(),
 	}))
 }
 
-/// Price inputs set directly (the calculator).
+/// Price a deployment described directly (the calculator): its size is worked
+/// out from the counts, and services left out follow the defaults for it.
 #[utoipa::path(
     post, path = "/cost", operation_id = "pricing_cost", tag = "pricing",
     request_body = CostInput,
@@ -106,22 +101,6 @@ pub async fn cost(
 	Json(input): Json<CostInput>,
 ) -> Result<Json<CostBreakdown>> {
 	Ok(Json(state.pricing.cost(&input)?))
-}
-
-/// Work out the size band, and facility servers, from sizing answers (the
-/// calculator's estimator).
-#[utoipa::path(
-    post, path = "/size", operation_id = "pricing_size", tag = "pricing",
-    request_body = SizeArgs,
-    responses((status = 200, body = SizeEstimate), (status = 404, body = crate::error::ProblemDetailsSchema)),
-)]
-pub async fn size(
-	_access: PricingAccess,
-	State(state): State<AppState>,
-	Json(args): Json<SizeArgs>,
-) -> Result<Json<SizeEstimate>> {
-	let ruleset = state.default_ruleset.load_full();
-	Ok(Json(state.pricing.estimate_size(&ruleset.ruleset, &args)))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -158,6 +137,5 @@ pub fn routes() -> OpenApiRouter<AppState> {
 	OpenApiRouter::new()
 		.routes(routes!(model))
 		.routes(routes!(cost))
-		.routes(routes!(size))
 		.routes(routes!(plan))
 }

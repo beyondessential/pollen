@@ -174,7 +174,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Price inputs set directly (the calculator). */
+        /**
+         * Price a deployment described directly (the calculator): its size is worked
+         *     out from the counts, and services left out follow the defaults for it.
+         */
         post: operations["pricing_cost"];
         delete?: never;
         options?: never;
@@ -210,26 +213,6 @@ export interface paths {
         put?: never;
         /** Price a plan from its answers (the priced wizard). */
         post: operations["pricing_plan"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pricing/size": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Work out the size band, and facility servers, from sizing answers (the
-         *     calculator's estimator).
-         */
-        post: operations["pricing_size"];
         delete?: never;
         options?: never;
         head?: never;
@@ -343,6 +326,11 @@ export interface components {
             medium_from: number;
         };
         /**
+         * @description Who hosts the central server.
+         * @enum {string}
+         */
+        CentralHosting: "bes" | "client";
+        /**
          * @description The clone used to test upgrades.
          * @enum {string}
          */
@@ -388,38 +376,64 @@ export interface components {
              * @description The unrounded sum of the lines.
              */
             monthly_usd: number;
+            /** @description The services priced, defaults for the size applied. */
+            services: components["schemas"]["Services"];
+            /** @description The deployment's size. */
+            size: string;
+            size_by?: components["schemas"]["SizeBy"] | null;
         };
-        /** @description What a deployment is priced from. */
+        /**
+         * @description What the calculator prices a deployment from (spec COST, The calculator).
+         *     The size is worked out from the counts; the services left out follow the
+         *     defaults for that size.
+         */
         CostInput: {
-            backups: boolean;
-            /** @description A size band named in the pricing configuration. */
-            band: string;
+            /** @description Omitted is on. */
+            backups?: boolean | null;
             /**
-             * @description Whether the central server is in BES cloud. A client-hosted central
-             *     server costs BES nothing, though its clone still runs in BES cloud.
+             * Format: int32
+             * @description Facility servers BES hosts.
              */
-            central_in_cloud: boolean;
-            clone: components["schemas"]["CloneMode"];
+            bes_facilities?: number;
+            /**
+             * @description Who hosts the central server. A client-hosted central server costs BES
+             *     nothing, though BES still hosts its clone.
+             */
+            central?: components["schemas"]["CentralHosting"];
+            /**
+             * Format: int32
+             * @description Facility servers the client hosts, on site or on a Tamanu Iti. They cost
+             *     BES nothing but count towards the size.
+             */
+            client_facilities?: number;
+            clone?: components["schemas"]["CloneMode"] | null;
             /**
              * Format: double
              * @description How much of the month a standard clone runs, as a fraction. Omitted
              *     takes the configured share. Ignored unless the clone is standard.
              */
             clone_uptime?: number | null;
+            /** @description Omitted follows the default for the size. */
+            demo_training?: boolean | null;
             /**
-             * Format: int32
-             * @description Facility servers in BES cloud.
+             * Format: int64
+             * @description Tamanu Mobile users.
              */
-            cloud_facilities: number;
-            /** @description A demo/training environment for the deployment, on unless declined. */
-            demo_training?: boolean;
-            tupaia: boolean;
-            /** @description A Windows central server. Applies only while the central is in BES cloud. */
+            mobile_users?: number;
+            /**
+             * Format: int64
+             * @description Patients with encounters in Tamanu.
+             */
+            patients?: number;
+            /** @description Omitted follows the default for the size. */
+            tupaia?: boolean | null;
+            /** @description A Windows central server. Applies only while BES hosts the central. */
             windows_central?: boolean;
             windows_clone?: boolean;
             /**
              * Format: int32
-             * @description How many of the cloud facility servers run Windows (capped at their count).
+             * @description How many of the BES-hosted facility servers run Windows (capped at
+             *     their count).
              */
             windows_facilities?: number;
         };
@@ -544,20 +558,6 @@ export interface components {
             tamanu_live?: boolean | null;
             tier?: components["schemas"]["Tier"] | null;
         };
-        EstimatorOption: {
-            id: string;
-            label: string;
-        };
-        /** @description A sizing question as the estimator offers it. */
-        EstimatorQuestion: {
-            id: string;
-            label: string;
-            options: components["schemas"]["EstimatorOption"][];
-        };
-        /** @description The questions the estimator asks, taken from the ruleset. */
-        EstimatorView: {
-            sizing: components["schemas"]["EstimatorQuestion"][];
-        };
         Evaluation: {
             /**
              * @description Visible questions left unanswered whose blessed-path default the engine
@@ -594,19 +594,19 @@ export interface components {
              */
             visible_questions: string[];
         };
-        /** @description The guessed cloud facility server count and what it rests on. */
+        /** @description The guessed BES-hosted facility server count and what it rests on. */
         FacilityGuess: {
             basis: string;
             confidence: components["schemas"]["Confidence"];
             /**
              * Format: int32
-             * @description Facility servers in BES cloud as answered, before any setting.
+             * @description Facility servers BES hosts as answered, before any setting.
              */
             count: number;
             /**
              * Format: int32
-             * @description All the deployment's facility servers, in BES cloud or not: the most a
-             *     setting can put in BES cloud.
+             * @description All the deployment's facility servers, whoever hosts them: the most a
+             *     setting can have BES host.
              */
             total: number;
         };
@@ -684,7 +684,7 @@ export interface components {
          * @description A line of the breakdown. Ids are stable, so tests and the UI can key on them.
          * @enum {string}
          */
-        LineId: "central_box" | "cloud_facilities" | "clone" | "platform_share" | "backups_ops_share" | "backup_storage" | "demo_training" | "tupaia_reporting" | "windows_extra";
+        LineId: "central_box" | "bes_facilities" | "clone" | "platform_share" | "backups_ops_share" | "backup_storage" | "demo_training" | "tupaia_reporting" | "windows_extra";
         MigrationModelArgs: Record<string, never>;
         /** @description The model's configuration, for the estimator's controls. */
         MigrationModelView: {
@@ -785,43 +785,47 @@ export interface components {
         PlanCost: {
             cost?: components["schemas"]["CostBreakdown"] | null;
             guess: components["schemas"]["FacilityGuess"];
-            input?: components["schemas"]["CostInput"] | null;
+            input?: components["schemas"]["SizedInput"] | null;
             /** @description Why there is no figure, when there is none. */
             missing?: string | null;
             notes: string[];
             open: components["schemas"]["OpenLine"][];
-            /** @description The derived size band, if the plan is sized. */
+            /** @description The derived size, if the plan is sized. */
             size?: string | null;
         };
-        /** @description What the person pricing sets beside the plan. Never stored with it. */
+        /**
+         * @description What the person pricing sets beside the plan. Never stored with it. A
+         *     setting left out follows the plan, or the default for its size.
+         */
         PlanOverrides: {
+            /**
+             * Format: int32
+             * @description Facility servers BES hosts, capped at the plan's facility servers.
+             */
+            bes_facilities?: number | null;
             clone?: components["schemas"]["CloneMode"] | null;
             /** Format: double */
             clone_uptime?: number | null;
-            /** Format: int32 */
-            cloud_facilities?: number | null;
             demo_training?: boolean | null;
         };
         /** @description The model's configuration, for the calculator's controls. */
         PricingModelView: {
+            /** @description The sizes, smallest first. */
             bands: components["schemas"]["ServerBox"][];
-            /** @description The sizing questions the calculator's estimator asks. */
-            estimator: components["schemas"]["EstimatorView"];
-            /**
-             * @description For each band, in order, the facility servers if they all run in BES
-             *     cloud.
-             */
-            facility_guess_by_band: number[];
-            /** @description The wizard question the cloud facility slider takes the place of. */
+            /** @description The wizard question the BES-hosted facility slider takes the place of. */
             facility_slider_question: string;
-            /** Format: int32 */
-            max_cloud_facilities: number;
+            /**
+             * Format: int32
+             * @description The most BES-hosted facility servers the model prices.
+             */
+            max_bes_facilities: number;
+            model: string;
             /**
              * Format: double
-             * @description The share of the facility servers in BES cloud for a mix of both.
+             * @description The share of the population served the patient estimate starts at.
              */
-            mix_share: number;
-            model: string;
+            patient_share: number;
+            patient_share_confidence: components["schemas"]["Confidence"];
         };
         /**
          * @description Wire-shape mirror of [`problem_details::ProblemDetails`] for OpenAPI.
@@ -892,26 +896,48 @@ export interface components {
             /** Format: double */
             volume_gb: number;
         };
+        /** @description The services a deployment is priced with, defaults for its size applied. */
+        Services: {
+            backups: boolean;
+            clone: components["schemas"]["CloneMode"];
+            demo_training: boolean;
+            tupaia: boolean;
+        };
         /**
          * @description The viability axis (spec WIZ, Severity).
          * @enum {string}
          */
         Severity: "Default" | "NonDefault" | "Blocking";
-        SizeArgs: {
-            /** @description Option ids keyed by sizing question id. Questions left out are unanswered. */
-            answers?: {
-                [key: string]: string;
-            };
+        /** @description The size each input gives on its own; the deployment's size is the largest. */
+        SizeBy: {
+            /** @description From every facility server, hosted by BES or by the client. */
+            facility_servers: string;
+            /** @description From Tamanu Mobile users. */
+            mobile_users: string;
+            /** @description From patients with encounters. */
+            patients: string;
         };
-        SizeEstimate: {
-            /** @description The derived band; none until a sizing question is answered. */
-            band?: string | null;
+        /**
+         * @description What a deployment of a known size is priced from: the calculator's inputs
+         *     once sized, or a plan's answers in the priced wizard.
+         */
+        SizedInput: {
+            /** @description A size named in the pricing configuration. */
+            band: string;
             /**
              * Format: int32
-             * @description Facility servers in BES cloud if they all run there, once the facilities
-             *     question is answered.
+             * @description Facility servers BES hosts.
              */
-            cloud_facilities?: number | null;
+            bes_facilities: number;
+            /** @description Whether BES hosts the central server. */
+            central_bes: boolean;
+            /** Format: double */
+            clone_uptime?: number | null;
+            services: components["schemas"]["Services"];
+            windows_central?: boolean;
+            windows_clone?: boolean;
+            /** Format: int32 */
+            windows_facilities?: number;
         };
         /** @enum {string} */
         SourceDb: "mysql-or-postgres" | "other";
@@ -1333,37 +1359,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlanCost"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetailsSchema"];
-                };
-            };
-        };
-    };
-    pricing_size: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SizeArgs"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SizeEstimate"];
                 };
             };
             404: {

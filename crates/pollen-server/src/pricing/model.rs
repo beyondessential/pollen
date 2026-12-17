@@ -19,38 +19,103 @@ pub enum CloneMode {
 	AlwaysOn,
 }
 
-/// What a deployment is priced from.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+/// Who hosts the central server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CentralHosting {
+	#[default]
+	Bes,
+	Client,
+}
+
+/// What the calculator prices a deployment from (spec COST, The calculator).
+/// The size is worked out from the counts; the services left out follow the
+/// defaults for that size.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct CostInput {
-	/// A size band named in the pricing configuration.
-	pub band: String,
-	/// Whether the central server is in BES cloud. A client-hosted central
-	/// server costs BES nothing, though its clone still runs in BES cloud.
-	pub central_in_cloud: bool,
-	/// Facility servers in BES cloud.
-	pub cloud_facilities: u32,
-	pub clone: CloneMode,
+	/// Patients with encounters in Tamanu.
+	#[serde(default)]
+	pub patients: u64,
+	/// Tamanu Mobile users.
+	#[serde(default)]
+	pub mobile_users: u64,
+	/// Who hosts the central server. A client-hosted central server costs BES
+	/// nothing, though BES still hosts its clone.
+	#[serde(default)]
+	pub central: CentralHosting,
+	/// Facility servers BES hosts.
+	#[serde(default)]
+	pub bes_facilities: u32,
+	/// Facility servers the client hosts, on site or on a Tamanu Iti. They cost
+	/// BES nothing but count towards the size.
+	#[serde(default)]
+	pub client_facilities: u32,
+	/// Omitted follows the default for the size.
+	#[serde(default)]
+	pub clone: Option<CloneMode>,
 	/// How much of the month a standard clone runs, as a fraction. Omitted
 	/// takes the configured share. Ignored unless the clone is standard.
 	#[serde(default)]
 	pub clone_uptime: Option<f64>,
-	pub backups: bool,
-	pub tupaia: bool,
-	/// A demo/training environment for the deployment, on unless declined.
-	#[serde(default = "default_true")]
-	pub demo_training: bool,
-	/// A Windows central server. Applies only while the central is in BES cloud.
+	/// Omitted is on.
+	#[serde(default)]
+	pub backups: Option<bool>,
+	/// Omitted follows the default for the size.
+	#[serde(default)]
+	pub tupaia: Option<bool>,
+	/// Omitted follows the default for the size.
+	#[serde(default)]
+	pub demo_training: Option<bool>,
+	/// A Windows central server. Applies only while BES hosts the central.
 	#[serde(default)]
 	pub windows_central: bool,
-	/// How many of the cloud facility servers run Windows (capped at their count).
+	/// How many of the BES-hosted facility servers run Windows (capped at
+	/// their count).
 	#[serde(default)]
 	pub windows_facilities: u32,
 	#[serde(default)]
 	pub windows_clone: bool,
 }
 
-fn default_true() -> bool {
-	true
+/// The services a deployment is priced with, defaults for its size applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Services {
+	pub clone: CloneMode,
+	pub backups: bool,
+	pub tupaia: bool,
+	pub demo_training: bool,
+}
+
+/// The size each input gives on its own; the deployment's size is the largest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SizeBy {
+	/// From patients with encounters.
+	pub patients: String,
+	/// From every facility server, hosted by BES or by the client.
+	pub facility_servers: String,
+	/// From Tamanu Mobile users.
+	pub mobile_users: String,
+}
+
+/// What a deployment of a known size is priced from: the calculator's inputs
+/// once sized, or a plan's answers in the priced wizard.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct SizedInput {
+	/// A size named in the pricing configuration.
+	pub band: String,
+	/// Whether BES hosts the central server.
+	pub central_bes: bool,
+	/// Facility servers BES hosts.
+	pub bes_facilities: u32,
+	pub services: Services,
+	#[serde(default)]
+	pub clone_uptime: Option<f64>,
+	#[serde(default)]
+	pub windows_central: bool,
+	#[serde(default)]
+	pub windows_facilities: u32,
+	#[serde(default)]
+	pub windows_clone: bool,
 }
 
 /// A line of the breakdown. Ids are stable, so tests and the UI can key on them.
@@ -58,7 +123,7 @@ fn default_true() -> bool {
 #[serde(rename_all = "snake_case")]
 pub enum LineId {
 	CentralBox,
-	CloudFacilities,
+	BesFacilities,
 	Clone,
 	PlatformShare,
 	BackupsOpsShare,
@@ -98,6 +163,12 @@ pub struct DisplayTotal {
 pub struct CostBreakdown {
 	/// The version of the model these figures come from.
 	pub model_version: String,
+	/// The deployment's size.
+	pub size: String,
+	/// The size each input gave, when the size was worked out from counts.
+	pub size_by: Option<SizeBy>,
+	/// The services priced, defaults for the size applied.
+	pub services: Services,
 	pub lines: Vec<CostLine>,
 	/// The unrounded sum of the lines.
 	pub monthly_usd: f64,
@@ -214,12 +285,85 @@ impl PricingConfig {
 		}
 	}
 
-	/// Price a deployment.
+	/// The services a size is priced with when none are set: backups always,
+	/// and the rest only above the configured size.
+	pub fn default_services(&self, band: &str) -> Services {
+		let above = match (
+			self.band_index(band),
+			self.band_index(&self.size_rules.services_default_on_above),
+		) {
+			(Some(at), Some(threshold)) => at > threshold,
+			_ => true,
+		};
+		Services {
+			clone: if above {
+				CloneMode::Standard
+			} else {
+				CloneMode::Off
+			},
+			backups: true,
+			tupaia: above,
+			demo_training: above,
+		}
+	}
+
+	/// The size a deployment's counts give: the largest of the patients', the
+	/// facility servers' (hosted by BES or the client) and the Tamanu Mobile
+	/// users'.
+	pub fn deployment_size(&self, input: &CostInput) -> (String, SizeBy) {
+		use super::config::SizeRules;
+		let r = &self.size_rules;
+		let facilities = u64::from(input.bes_facilities) + u64::from(input.client_facilities);
+		let at = [
+			SizeRules::band_for(&r.patients, input.patients),
+			SizeRules::band_for(&r.facility_servers, facilities),
+			SizeRules::band_for(&r.mobile_users, input.mobile_users),
+		];
+		// Validation keeps every rule one shorter than the sizes.
+		let name = |i: usize| self.bands[i.min(self.bands.len() - 1)].name.clone();
+		let largest = at.iter().copied().max().unwrap_or(0);
+		(
+			name(largest),
+			SizeBy {
+				patients: name(at[0]),
+				facility_servers: name(at[1]),
+				mobile_users: name(at[2]),
+			},
+		)
+	}
+
+	/// Price a deployment from its counts: work out its size, apply the
+	/// defaults for that size to the services left out, and price it.
 	pub fn cost(&self, input: &CostInput) -> Result<CostBreakdown> {
+		let (band, size_by) = self.deployment_size(input);
+		let defaults = self.default_services(&band);
+		let sized = SizedInput {
+			services: Services {
+				clone: input.clone.unwrap_or(defaults.clone),
+				backups: input.backups.unwrap_or(defaults.backups),
+				tupaia: input.tupaia.unwrap_or(defaults.tupaia),
+				demo_training: input.demo_training.unwrap_or(defaults.demo_training),
+			},
+			band,
+			central_bes: input.central == CentralHosting::Bes,
+			bes_facilities: input.bes_facilities,
+			clone_uptime: input.clone_uptime,
+			windows_central: input.windows_central,
+			windows_facilities: input.windows_facilities,
+			windows_clone: input.windows_clone,
+		};
+		let mut cost = self.cost_for_band(&sized)?;
+		cost.size_by = Some(size_by);
+		Ok(cost)
+	}
+
+	/// Price a deployment of a known size.
+	pub fn cost_for_band(&self, input: &SizedInput) -> Result<CostBreakdown> {
 		let central = self.band(&input.band).ok_or_else(|| {
-			AppError::BadRequest(format!("the {} band is not priced", input.band))
+			AppError::BadRequest(format!("the {} size is not priced", input.band))
 		})?;
-		let uptime = match input.clone {
+		let services = input.services;
+		let uptime = match services.clone {
 			CloneMode::Off => 0.0,
 			CloneMode::AlwaysOn => 1.0,
 			CloneMode::Standard => input.clone_uptime.unwrap_or(self.params.clone_uptime.value),
@@ -231,10 +375,10 @@ impl PricingConfig {
 				"clone uptime must be between 0 and 1".into(),
 			));
 		}
-		if input.cloud_facilities > self.max_cloud_facilities {
+		if input.bes_facilities > self.max_bes_facilities {
 			return Err(AppError::BadRequest(format!(
-				"at most {} facility servers can be priced",
-				self.max_cloud_facilities
+				"at most {} BES-hosted facility servers can be priced",
+				self.max_bes_facilities
 			)));
 		}
 		let p = &self.params;
@@ -247,7 +391,7 @@ impl PricingConfig {
 		]);
 		let mut lines = Vec::new();
 
-		if input.central_in_cloud {
+		if input.central_bes {
 			lines.push(CostLine {
 				id: LineId::CentralBox,
 				label: "Central server".into(),
@@ -260,10 +404,10 @@ impl PricingConfig {
 				confidence: rates,
 			});
 		}
-		let n = input.cloud_facilities;
+		let n = input.bes_facilities;
 		lines.push(CostLine {
-			id: LineId::CloudFacilities,
-			label: "Cloud facility servers".into(),
+			id: LineId::BesFacilities,
+			label: "BES-hosted facility servers".into(),
 			detail: (n > 0).then(|| {
 				format!(
 					"{n} × {}, {}\u{a0}GB",
@@ -274,11 +418,11 @@ impl PricingConfig {
 			monthly_usd: f64::from(n) * self.box_cost(&self.facility),
 			confidence: rates,
 		});
-		if input.clone != CloneMode::Off {
+		if services.clone != CloneMode::Off {
 			lines.push(CostLine {
 				id: LineId::Clone,
 				label: "Smoke testing clone".into(),
-				detail: Some(match input.clone {
+				detail: Some(match services.clone {
 					CloneMode::AlwaysOn => "Always on".into(),
 					_ => format!("Compute {} of the month, storage always", pct(uptime)),
 				}),
@@ -295,7 +439,7 @@ impl PricingConfig {
 		});
 		let db_gb = central.db_gb;
 		// A share that rounds away to nothing is not a line.
-		if input.backups && self.backups_share(db_gb) > 0.0 {
+		if services.backups && self.backups_share(db_gb) > 0.0 {
 			lines.push(CostLine {
 				id: LineId::BackupsOpsShare,
 				label: "Backups and clone feeding".into(),
@@ -313,7 +457,7 @@ impl PricingConfig {
 					.max(self.db_size_by_band.confidence),
 			});
 		}
-		if input.demo_training {
+		if services.demo_training {
 			lines.push(CostLine {
 				id: LineId::DemoTraining,
 				label: "Demo/training environment".into(),
@@ -322,7 +466,7 @@ impl PricingConfig {
 				confidence: weakest(&[&p.demo_cluster_pool_usd, &p.demo_environments]),
 			});
 		}
-		if input.tupaia {
+		if services.tupaia {
 			lines.push(CostLine {
 				id: LineId::TupaiaReporting,
 				label: "Tupaia reporting".into(),
@@ -343,9 +487,9 @@ impl PricingConfig {
 
 		// Windows adds to compute only, on each Windows server BES runs.
 		let uplift = p.windows_uplift_on_compute.value;
-		let windows_central = input.windows_central && input.central_in_cloud;
+		let windows_central = input.windows_central && input.central_bes;
 		let windows_facilities = input.windows_facilities.min(n);
-		let windows_clone = input.windows_clone && input.clone != CloneMode::Off;
+		let windows_clone = input.windows_clone && services.clone != CloneMode::Off;
 		let mut windows = 0.0;
 		if windows_central {
 			windows += uplift * self.compute(central);
@@ -384,6 +528,9 @@ impl PricingConfig {
 		let display_monthly: f64 = display_lines.iter().sum();
 		Ok(CostBreakdown {
 			model_version: self.version.clone(),
+			size: input.band.clone(),
+			size_by: None,
+			services,
 			lines,
 			monthly_usd,
 			annual_usd,

@@ -15,8 +15,8 @@
 // the arithmetic to the cent. Changing a value here changes what they expect,
 // so regenerate them alongside.
 (
-    model: "Tamanu hosting cost model v2.5",
-    version: "v2.5 (13 Nov 2026)",
+    model: "Tamanu hosting cost model v2.6",
+    version: "v2.6 (15 Dec 2026)",
 
     // The internal pricing edition lives at /<access_path> (calculator), with
     // priced plans beneath it, and its API answers only requests naming it.
@@ -26,12 +26,12 @@
 
     hours_per_month: 730.0,
 
-    // Size band -> server -> storage, as one table. Band names match the
-    // labels the ruleset's `size` derivation emits, in the order the
-    // calculator offers them. A band the ruleset does not derive yet (an
-    // "Enterprise" above Large, say) can be added here first.
+    // Size -> server -> storage, as one table. Size names match the labels the
+    // ruleset's `size` derivation emits, smallest first. A size the ruleset does
+    // not derive yet (an "Enterprise" above Large, say) can be added here
+    // first, with a cut-off for it in each of the size rules below.
     //
-    // `db_gb` is the database size estimated from the band. It is not an input:
+    // `db_gb` is the database size estimated from the size. It is not an input:
     // it carries the size into the backups and Tupaia shares. PROVISIONAL.
     //
     // OPEN: Large uses the Slab price-list box. Deployments that feel Large
@@ -46,10 +46,38 @@
 
     db_size_by_band: (
         confidence: Estimated,
-        basis: "Taken from the replica sizes measured in the current fleet (the largest known for Large); the band, not an input. Edwin, 5 Nov 2026.",
+        basis: "Taken from the replica sizes measured in the current fleet (the largest known for Large); from the size, not an input. Edwin, 5 Nov 2026.",
     ),
 
-    // A facility server in BES cloud, whatever the deployment's size.
+    // How the calculator works out a deployment's size: the largest of the
+    // sizes its three inputs give. Each list is the upper bound of every size
+    // but the largest, in the order of `bands`, and matches the ruleset's own
+    // bands for the catchment, facilities and mobile questions. Connected
+    // systems do not count (Edwin, 5 Nov 2026).
+    size_rules: (
+        // Patients with encounters in Tamanu, or an estimate where there is no
+        // history yet. Not everyone registered, and not the population served.
+        patients: [999, 10000, 100000],
+        // Every facility server, hosted by BES or by the client.
+        facility_servers: [1, 5, 20],
+        // Tamanu Mobile users only, not desktop users on a tablet.
+        mobile_users: [0, 10, 50],
+        // The clone, demo/training and Tupaia reporting are on by default
+        // above this size and off at it; backups are on at every size.
+        services_default_on_above: "Tiny",
+        confidence: Decided,
+        basis: "Size is worked out from the inputs and shown, never chosen, and small deployments do not need the clone, demo/training or Tupaia unless asked for. Edwin, 15 Dec 2026.",
+    ),
+
+    // The calculator's patient estimate: the population served times the
+    // share of it likely to be seen in Tamanu, starting at this share.
+    patient_estimate: (
+        value: 0.5,
+        confidence: Assumed,
+        basis: "A middle ground between a hospital, where most of the catchment rarely visits, and a national rollout, where most people are seen somewhere over a few years.",
+    ),
+
+    // A facility server BES hosts, whatever the deployment's size.
     facility: (name: "Facility", instance: "t4g.medium (2 vCPU, 4 GB)", usd_per_hour: 0.0424, volume_gb: 200.0, snapshot_multiple: 1.0),
 
     params: (
@@ -99,9 +127,9 @@
             basis: "Environments the cluster's cost is divided by, the two generic demos (playground and presentation, used for sales and left as BES overhead) included. PROVISIONAL: from the ops repo's demo retirement table, not yet checked against the cluster's namespaces.",
         ),
         tupaia_prod_compute_usd: (
-            value: 1168.0,
+            value: 680.0,
             confidence: Estimated,
-            basis: "Tupaia prod compute: app t3.2xlarge about 314 plus Multi-AZ db.r8g.xlarge instances about 854 (Oct). Excludes storage, backups, ELB and IPv4 (about 369): the stored data is mostly MediTrak and DataTrak survey data, not Tamanu.",
+            basis: "Tupaia prod compute: app t3.2xlarge about 302 plus the Multi-AZ database about 380 (Dec 2026). The prod database moved to a smaller instance in early December (Multi-AZ db.r8g.xlarge, about 854, to db.r6g.large; Edwin, 15 Dec 2026). Excludes storage, backups, ELB and IPv4: the stored data is mostly MediTrak and DataTrak survey data, not Tamanu.",
         ),
         tamanu_share_of_tupaia_compute: (
             value: 0.4,
@@ -136,12 +164,12 @@
         pgro_ops_share: (
             value: 0.1,
             confidence: Estimated,
-            basis: "Share of pgro spent taking backups and feeding clones (base price, when backups are on); the rest hosts long-lived replicas for Tupaia (Tupaia add-on). Both by DB size (Edwin, 5 Nov). Felix, 5 Nov: about 10% of the account is k8s overhead common to both (left pro rata), and of the rest 80 to 90% is long-lived replicas; Edwin and Felix settled on about 10% for backups. The backups themselves sit in S3 (platform share); pgro only controls taking them.",
+            basis: "Share of pgro spent taking backups and feeding clones (base price, when backups are on); the rest hosts long-lived replicas for Tupaia (Tupaia add-on). Both by DB size (Edwin, 5 Nov). Felix, 5 Nov: about 10% of the account is k8s overhead common to both (left pro rata), and of the rest 80 to 90% is long-lived replicas; Edwin and Felix settled on about 10% for backups. The backups themselves sit in S3 (backup storage); pgro only controls taking them.",
         ),
         dagster_pool_usd: (
             value: 265.0,
             confidence: Estimated,
-            basis: "Dagster r6a.xlarge including overhead. Tamanu-specific (Edwin, 3 Nov). Partly shut down early Nov (Felix), so this may fall.",
+            basis: "Dagster r6a.xlarge including overhead. Tamanu-specific (Edwin, 3 Nov). The server still cost about 195 to 200 a month in Oct, Nov and Dec 2026: it moved onto pgro in early November rather than being shut down.",
         ),
     ),
 
@@ -154,17 +182,8 @@
         round_monthly_to: 5.0,
     ),
 
-    // The calculator's facility server control runs from none to this.
-    max_cloud_facilities: 20,
-
-    // The calculator's size estimator: the questions it asks, answered with
-    // the ruleset's option ids, from which the server derives the band with the
-    // ruleset's own derivation. The facilities question also gives the number
-    // of facility servers.
-    estimator: (
-        sizing: ["catchment", "facilities", "mobile"],
-        facilities: "facilities",
-    ),
+    // The most BES-hosted facility servers the model prices.
+    max_bes_facilities: 20,
 
     // How the priced wizard reads a plan's answers (assumed answers count as
     // chosen ones; answers to hidden questions are ignored). Conditions use the
@@ -175,7 +194,7 @@
         // the ruleset's own size, and the compute requirements it sets, still do
         // until that is decided.
         band_ignores: ["integrations"],
-        central_in_cloud: Equals("central", "bescloud"),
+        central_bes: Equals("central", "bescloud"),
         backups: (
             on: Not(Equals("backup_capability", "no")),
             open: Equals("backup_capability", "unsure"),
@@ -186,8 +205,8 @@
         ),
 
         // The wizard asks where facility servers run, not how many there are,
-        // so the cloud count starts as (facilities in the band) x (share in BES
-        // cloud), rounded. The first matching row wins; no match counts as none.
+        // so the BES-hosted count starts as (facilities in the band) x (share
+        // BES hosts), rounded. The first matching row wins; no match is none.
         facility_count: (
             value: [
                 (when: Equals("facilities", "f0"), value: 1.0),
@@ -198,14 +217,14 @@
             confidence: Assumed,
             basis: "A representative facility count for each facilities band, assuming each facility has its own server.",
         ),
-        cloud_share: (
+        bes_share: (
             all: Equals("hosting_where", "allbes"),
             mix: Equals("hosting_where", "mix"),
             mix_share: 0.5,
             confidence: Assumed,
-            basis: "All facility servers are in BES cloud when they all run there, and half of them when they are a mix.",
+            basis: "BES hosts all the facility servers when they all run there, and half of them when they are a mix.",
         ),
-        // In the priced wizard a slider for the cloud count takes the place of
+        // In the priced wizard a slider for the BES-hosted count takes the place of
         // this question, which asks for the same thing as a rough balance.
         slider_in_place_of: "hosting_balance",
 

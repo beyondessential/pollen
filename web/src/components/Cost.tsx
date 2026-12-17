@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { money } from "../edition";
 import type { CostBreakdown } from "../types";
@@ -9,11 +9,14 @@ export function CostSummary({
 	cost,
 	missing,
 	compact = false,
+	size,
 }: {
 	cost: CostBreakdown | null;
 	/// Why there is no figure yet, shown in its place.
 	missing?: string | null;
 	compact?: boolean;
+	/// The deployment's size, shown with the figure.
+	size?: ReactNode;
 }) {
 	const d = cost?.display;
 	const marginNote = d && d.margin > 0 ? ` incl. ${Math.round(d.margin * 100)}% margin` : "";
@@ -24,6 +27,7 @@ export function CostSummary({
 				<>
 					<span className="cost-v">{money(d.monthly, d.currency)}</span>
 					<span className="cost-annual">{money(d.annual, d.currency)} a year</span>
+					{size}
 					<ul className="cost-lines">
 						{cost.lines.map((l, i) =>
 							d.lines[i] > 0 ? (
@@ -74,13 +78,15 @@ export function CostCaveat({ cost }: { cost: CostBreakdown | null | undefined })
 			{display.margin > 0
 				? `${display.currency}, including a ${Math.round(display.margin * 100)}% margin.`
 				: `${display.currency} at cost. Not a price to the client.`}{" "}
-			Model {cost.model_version}.
+			<span className="cost-caveat-model">Model {cost.model_version}.</span>
 		</p>
 	);
 }
 
 /// A row of mutually exclusive options, styled as the wizard's size bands.
-/// `compact` sizes the buttons to their labels for an on/off choice.
+/// `compact` sizes the buttons to their labels for an on/off choice. `thirds`
+/// gives each option a third of the row, so a two-option row sits over a
+/// three-option row's options.
 export function Segmented<T extends string>({
 	options,
 	value,
@@ -88,6 +94,7 @@ export function Segmented<T extends string>({
 	disabled = false,
 	label,
 	compact = false,
+	thirds = false,
 }: {
 	options: { id: T; label: string }[];
 	value: T;
@@ -95,10 +102,11 @@ export function Segmented<T extends string>({
 	disabled?: boolean;
 	label: string;
 	compact?: boolean;
+	thirds?: boolean;
 }) {
 	return (
 		<div
-			className={`bandrow${compact ? " bandrow-compact" : ""}${options.length === 3 ? " bandrow-three" : ""}`}
+			className={`bandrow${compact ? " bandrow-compact" : ""}${thirds ? " bandrow-thirds" : ""}${options.length === 3 ? " bandrow-three" : ""}`}
 			role="radiogroup"
 			aria-label={label}
 		>
@@ -146,6 +154,8 @@ export function YesNo({
 }
 
 /// A slider with its reading above the track and what each end means below it.
+/// The fill shows a balance from the middle unless `fromStart` makes it a share
+/// of the whole, filled from the start.
 export function Slider({
 	value,
 	min,
@@ -157,6 +167,8 @@ export function Slider({
 	disabled = false,
 	startLabel,
 	endLabel,
+	fromStart = false,
+	plain = false,
 }: {
 	value: number;
 	min: number;
@@ -168,11 +180,14 @@ export function Slider({
 	disabled?: boolean;
 	startLabel?: string;
 	endLabel?: string;
+	fromStart?: boolean;
+	/// No fill on the track.
+	plain?: boolean;
 }) {
 	// How far along the track the thumb is, from 0 to 1, for the fill.
 	const at = max > min ? (value - min) / (max - min) : 0;
 	return (
-		<div className="slider">
+		<div className={`slider${fromStart ? " slider-from-start" : ""}${plain ? " slider-plain" : ""}`}>
 			<span className="slider-v">{format(value)}</span>
 			<input
 				style={{ "--at": at } as CSSProperties}
@@ -192,5 +207,38 @@ export function Slider({
 				</div>
 			)}
 		</div>
+	);
+}
+
+/// A whole number, or nothing for unknown.
+export function Count({
+	value,
+	onChange,
+	label,
+	max,
+	placeholder = "Not known",
+}: {
+	value: number | null;
+	onChange: (v: number | null) => void;
+	label: string;
+	max?: number;
+	placeholder?: string;
+}) {
+	return (
+		<input
+			className="count-input"
+			type="number"
+			inputMode="numeric"
+			aria-label={label}
+			placeholder={placeholder}
+			min={0}
+			max={max}
+			step={1}
+			value={value ?? ""}
+			onChange={(e) => {
+				const n = e.target.value === "" ? Number.NaN : Math.floor(Number(e.target.value));
+				onChange(Number.isFinite(n) && n >= 0 ? Math.min(n, max ?? n) : null);
+			}}
+		/>
 	);
 }

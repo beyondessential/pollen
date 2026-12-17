@@ -1,0 +1,9 @@
+#!/bin/sh
+# Run the server in the foreground on $RIG_PORT, bound to $RIG_HOST.
+set -e
+# clap reads PORT, which conflicts with BIND_ADDRESS.
+unset PORT
+export BIND_ADDRESS="$RIG_HOST:$RIG_PORT"
+export PUBLIC_BASE_URL="$RIG_BASE_URL"
+export RULESET_POLL_SECS=0
+exec "$RIG_DATA_DIR/bin/pollen-server"

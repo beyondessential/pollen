@@ -1303,9 +1303,20 @@ body {
 	width: calc((100% - 14px) / 3);
 	min-width: 96px;
 }
-/* A row that belongs to the field above it. */
-.calc-field.calc-sub {
+/* The rows that belong to the field above them, set in from its label with a
+   rule beside them. The inset and the narrower label column cancel, so their
+   controls stay on the card's control edge. */
+.calc-subs {
 	margin-top: 8px;
+	padding-left: 12px;
+	border-left: 2px solid var(--line);
+}
+.calc-subs .calc-field {
+	grid-template-columns: 166px minmax(0, 1fr);
+	margin-top: 8px;
+}
+.calc-subs .calc-field:first-child {
+	margin-top: 0;
 }
 /* A row whose label lines up with the top of its control. */
 .calc-field.calc-top {
@@ -1367,7 +1378,8 @@ body {
 	.calc-main {
 		order: 2;
 	}
-	.calc-field {
+	.calc-field,
+	.calc-subs .calc-field {
 		grid-template-columns: minmax(0, 1fr);
 		gap: 6px;
 	}

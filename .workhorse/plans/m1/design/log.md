@@ -28,7 +28,7 @@ No product reference was supplied. The references are the app's own neighbouring
 - Differences from the mockup: the mockup has no page title (the capture cropped it out of nothing; the build's is unchanged), and it shows the card at 390 wide without the result above it, where the build keeps the existing order with the figure first.
 - Differences from the references: none listed by the critics for the Deployment card. The count input is now the bands' height and a third of the column in the migration estimator too (`shots/r1/migration-before-after.png`).
 - Unverified: feel was not measured (no filmstrips or input timing); the changes are static layout and copy. Firefox and Safari were not run; `text-wrap: balance` and the spinner removal are standard there but unseen.
-- After the run (16 Dec), two changes the person asked for, ledger 21 and 22, made in one pass outside the loop and checked against the mockup and in the build.
+- After the run (16 and 17 Dec), the person asked for changes made in single passes outside the loop: ledger 21 and 22. The mockup shows them, and the build was checked against it.
 - Scripts and screenshots are in the card's rig work directory: `shoot.mjs` (state matrix and element bounds), `capture.mjs` (standalone capture), `shotfile.mjs` and `shotstates.mjs` (mockups), `refs.mjs` (neighbouring surfaces), `slider.mjs` (the estimate at 25%), `verify-mix.mjs` (retyping the count in a mix), `crop.mjs` (side by side crops). Screenshots by round under `shots/r0` to `shots/r3`; mockups under `shots/mock`; critic reports under `reports/` and kept with the card.
 
 ## Rigs and disk
@@ -46,7 +46,7 @@ Three mockups from a capture of the build, one per stance, critiqued side by sid
 - **B, minimal:** two counts always there (hosted by BES, client hosted) and a derived total. No invalid states, but it drops the three-way choice the person named, shows the total only as an output, and breaks the label column with headers over the inputs.
 - **C, fastest:** total count, then "of which BES hosts" with "Client hosts 4" beside it. Every row on the grid; the sentence fragment in the label column reads oddly, and the three-way choice is gone.
 
-**Chosen: C's rows with A's hosting choice and no slider.** Facility servers (count, always), Hosted by (BES / Client / A mix), and for a mix a count of those BES would host with the client's share beside it (labelled "Hosted by BES" and "N client hosted" since ledger 22). It keeps the person's words and their always-present count, and puts every control on the one column. Taken from B: the client's count shown, not entered, and hints that name only the mistake.
+**Chosen: C's rows with A's hosting choice and no slider.** Facility servers (count, always), Hosted by (BES / Client / A mix), and for a mix BES hosts (count) with "Client hosts N" beside it. It keeps the person's words and their always-present count, and puts every control on the one column. Taken from B: the client's count shown, not entered, and hints that name only the mistake.
 
 ## Taste ledger
 
@@ -72,8 +72,8 @@ Three mockups from a capture of the build, one per stance, critiqued side by sid
 | 18 | Central server keeps "Hosted by BES" and "Client hosted" | Round 2's critic asked for "BES" and "Client" to match the row below; the longer labels are the wording the model's owner asked for, and "Central server: BES" does not say what BES does | n/a | Decided |
 | 19 | "Hosted by" keeps "Client" selected while the count is empty | Round 2's critic asked for no selection or a hidden row; a row that appears while typing moves everything under it, and an unselected row needs a new state | n/a | Decided |
 | 20 | Balanced wrapping stays on the "Set by" note and line details | Round 2's critic read the shorter lines as wasted width; the alternative leaves one or two words alone on a line | n/a | Decided |
-| 21 | Rows that belong to a field sit in a group set in from its label, with a rule beside them: "Hosted by" and the mix count under Facility servers, and the estimate's two inputs under the patient count | After the run, the person said nothing showed that "Hosted by" was about the facility servers; a tighter gap alone (ledger 1) did not carry it. The inset and a narrower label column cancel, so the controls stay on the one edge | `shots/t4` | Asked for by the person |
-| 22 | The mix count is "Hosted by BES" with "N client hosted" beside it | The person ruled out "BES hosts" and "Client hosts N": the simple present for something that has not happened is against BES's writing rules. The new labels are the Central server row's and the priced wizard's wording | `shots/t4` | Asked for by the person |
+| 21 | Who hosts the facility servers is its own row, "Facility hosting", in place of "Hosted by" under the count | After the run the person said nothing showed that "Hosted by" was about the facility servers. A group set in from the count's label with a rule beside it was built first (719f804) and taken back at their word; the row's own name carries it | `shots/t5` | Asked for by the person |
+| 22 | A mix shows the slider the calculator had before v2.6 under the options, with no label of its own, in place of the "BES hosts" count and "Client hosts N" | The person ruled out the simple-present labels (against BES's writing rules) and asked for the slider back; it appears when "A mix" is chosen, which says what it is for. This overrules the direction call against a slider (imprecise at large counts), which stands as a known cost. A mix starts at an even split, as the slider's middle notch marks | `shots/t5` | Asked for by the person |
 
 ## Critique findings set aside (round 1)
 

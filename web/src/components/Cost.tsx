@@ -168,6 +168,7 @@ export function Slider({
 	startLabel,
 	endLabel,
 	fromStart = false,
+	plain = false,
 }: {
 	value: number;
 	min: number;
@@ -180,11 +181,13 @@ export function Slider({
 	startLabel?: string;
 	endLabel?: string;
 	fromStart?: boolean;
+	/// No fill on the track.
+	plain?: boolean;
 }) {
 	// How far along the track the thumb is, from 0 to 1, for the fill.
 	const at = max > min ? (value - min) / (max - min) : 0;
 	return (
-		<div className={`slider${fromStart ? " slider-from-start" : ""}`}>
+		<div className={`slider${fromStart ? " slider-from-start" : ""}${plain ? " slider-plain" : ""}`}>
 			<span className="slider-v">{format(value)}</span>
 			<input
 				style={{ "--at": at } as CSSProperties}

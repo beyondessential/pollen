@@ -1231,6 +1231,13 @@ body {
 .slider-ends span:last-child {
 	color: var(--sky-deep);
 }
+/* A plain track: no fill, so the ends have no side's colour to take. */
+.slider-plain input[type="range"] {
+	--fill: var(--line);
+}
+.slider-plain .slider-ends span {
+	color: var(--ink-soft);
+}
 
 /* The calculator. */
 .calc {

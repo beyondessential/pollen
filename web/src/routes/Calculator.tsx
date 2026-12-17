@@ -128,6 +128,7 @@ export default function Calculator({ model }: { model: PricingModelView }) {
 							{hosting === "mix" && (
 								<Slider
 									label="Facility servers hosted by BES"
+									plain
 									value={besFacilities}
 									min={0}
 									max={total}
